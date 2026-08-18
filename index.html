@@ -212,6 +212,8 @@
   .search-icon { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); color: var(--text-muted); font-size: 15px; pointer-events: none; }
   .wines-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px; margin-top: 12px; max-height: 500px; overflow-y: auto; padding-right: 4px; }
   .wine-card { background: white; border: 1px solid var(--border); border-radius: var(--radius); padding: 12px 14px; cursor: pointer; transition: all 0.15s; display: flex; flex-direction: column; gap: 4px; }
+  .wine-card-img { width: 100%; height: 90px; object-fit: contain; margin-bottom: 4px; background: #fafafa; border-radius: 6px; }
+  .wine-group-header { grid-column: 1/-1; font-size: 12px; font-weight: 700; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.4px; margin: 14px 0 2px; padding-bottom: 4px; border-bottom: 1px solid var(--border); }
   .wine-card:hover { border-color: var(--wine); box-shadow: 0 2px 8px rgba(107,26,42,0.12); }
   .wine-card.out { opacity: 0.4; cursor: not-allowed; }
   .wine-card-name { font-size: 13px; font-weight: 500; color: var(--text); line-height: 1.3; }
@@ -363,10 +365,15 @@
       <div class="header-sub">Vinos · Gestión</div>
     </div>
   </div>
-  <div class="header-right">
-    <div class="db-status">
+  <div class="header-right" style="position:relative;">
+    <div style="position:relative;">
+      <input type="text" id="busqueda-global" placeholder="🔍 Buscar vino, cliente, proveedor, venta..." oninput="renderBusquedaGlobal()" onfocus="renderBusquedaGlobal()" style="width:230px; padding:6px 10px; border-radius:6px; border:1px solid rgba(255,255,255,0.25); background:rgba(255,255,255,0.1); color:white; font-size:13px;">
+      <div id="busqueda-global-resultados" style="display:none; position:absolute; top:36px; right:0; width:340px; max-height:420px; overflow-y:auto; background:white; border-radius:var(--radius); box-shadow:0 8px 24px rgba(0,0,0,0.25); z-index:200; padding:8px;"></div>
+    </div>
+    <div class="db-status" id="db-project-wrap" title="Proyecto de Firebase al que está conectado este dispositivo/navegador. Si dos dispositivos deberían compartir datos, este ID tiene que ser IGUAL en ambos.">
       <div class="db-dot" id="db-dot"></div>
       <span id="db-label">Conectando...</span>
+      <span id="db-project" style="opacity:0.6; font-size:11px;"></span>
     </div>
     <button class="btn btn-outline btn-sm" onclick="abrirConfig()" style="color:rgba(255,255,255,0.7); border-color:rgba(255,255,255,0.3);">⚙ Config</button>
   </div>
@@ -381,6 +388,7 @@
   <button onclick="showPage('historial')" data-page="historial"><span class="nav-icon">📋</span> Historial</button>
   <button onclick="showPage('caja')" data-page="caja"><span class="nav-icon">💰</span> Caja</button>
   <button onclick="showPage('clientes')" data-page="clientes"><span class="nav-icon">👥</span> Clientes</button>
+  <button onclick="showPage('proveedores')" data-page="proveedores"><span class="nav-icon">🚚</span> Proveedores</button>
   <button onclick="showPage('remitos')" data-page="remitos"><span class="nav-icon">📦</span> Remitos</button>
 </nav>
 
@@ -431,6 +439,20 @@
     <div class="card" style="margin-top:0;">
       <div class="card-title">🏆 Más vendidos del mes</div>
       <div id="dash-top-productos"><div class="loader"><div class="spinner"></div></div></div>
+    </div>
+    <div class="card" style="margin-top:0;">
+      <div class="card-title">⭐ Mejores clientes</div>
+      <div class="filters-row" style="margin-bottom:8px;">
+        <select id="dash-clientes-periodo" onchange="renderDashboard()">
+          <option value="mes">Este mes</option>
+          <option value="todo">Histórico</option>
+        </select>
+      </div>
+      <div id="dash-top-clientes"><div class="loader"><div class="spinner"></div></div></div>
+    </div>
+    <div class="card" style="margin-top:0;">
+      <div class="card-title">📉 Baja rotación (sin ventas hace 60+ días)</div>
+      <div id="dash-baja-rotacion"><div class="loader"><div class="spinner"></div></div></div>
     </div>
     <div class="card" style="margin-top:0;">
       <div class="card-title">🚀 Acceso rápido</div>
@@ -493,6 +515,24 @@
             <label>Fecha de la venta</label>
             <input type="date" id="venta-fecha" title="Podés cambiar la fecha para cargar ventas anteriores">
           </div>
+          <div class="form-group">
+            <label>Descuento</label>
+            <div style="display:flex; gap:6px;">
+              <input type="number" id="venta-descuento" placeholder="0" min="0" value="0" style="flex:1;" oninput="renderCarrito()">
+              <select id="venta-descuento-tipo" onchange="renderCarrito()" style="width:70px;">
+                <option value="pct">%</option>
+                <option value="monto">$</option>
+              </select>
+            </div>
+          </div>
+          <div class="carrito-total" style="font-size:13px; font-weight:400; margin-bottom:2px;">
+            <span>Subtotal:</span>
+            <span id="carrito-subtotal">$0</span>
+          </div>
+          <div class="carrito-total" id="carrito-desc-row" style="font-size:13px; font-weight:400; margin-bottom:2px; display:none; color:var(--danger);">
+            <span>Descuento:</span>
+            <span id="carrito-descuento-monto">-$0</span>
+          </div>
           <div class="carrito-total">
             <span>Total:</span>
             <span id="carrito-total">$0</span>
@@ -519,6 +559,7 @@
         <option value="Cerveza">Cervezas</option>
       </select>
       <select id="stock-sort" onchange="renderStock()">
+        <option value="bodega">Ordenar: Bodega/Marca</option>
         <option value="nombre">Ordenar: Nombre</option>
         <option value="stock-asc">Ordenar: Stock ↑</option>
         <option value="stock-desc">Ordenar: Stock ↓</option>
@@ -526,7 +567,9 @@
         <option value="precio-desc">Ordenar: Precio ↓</option>
       </select>
       <button class="btn btn-primary" onclick="abrirModalProducto()">+ Agregar producto</button>
+      <button class="btn btn-outline" onclick="exportarStockCSV()">⬇ Exportar CSV</button>
       <button class="btn btn-outline" onclick="document.getElementById('excel-import').click()">📥 Importar Excel</button>
+      <button class="btn btn-outline" onclick="sincronizarCatalogoAgosto2026()" title="Corrige precios de Rutini y agrega los vinos nuevos de la lista de Agosto 2026">🔄 Sincronizar lista Agosto 2026</button>
       <input type="file" id="excel-import" accept=".xlsx,.xls" style="display:none" onchange="importarExcel(this)">
     </div>
     <div id="stock-alerts"></div>
@@ -606,8 +649,9 @@
         <div style="font-size:12px; color:var(--text-muted); margin-bottom:12px;">Todos los remitos registrados. Podés eliminar uno individualmente — se restará el stock correspondiente.</div>
 
         <!-- Filtro rápido por proveedor -->
-        <div style="margin-bottom:12px;">
-          <input type="text" id="remitos-search" placeholder="🔍 Filtrar por proveedor o número..." oninput="renderRemitosCompras()" style="font-size:13px; padding:8px 10px;">
+        <div style="margin-bottom:12px; display:flex; gap:8px;">
+          <input type="text" id="remitos-search" placeholder="🔍 Filtrar por proveedor o número..." oninput="renderRemitosCompras()" style="font-size:13px; padding:8px 10px; flex:1;">
+          <button class="btn btn-outline btn-sm" onclick="exportarComprasCSV()">⬇ CSV</button>
         </div>
 
         <div id="lista-remitos-body">
@@ -637,6 +681,7 @@
         <option value="">Todos los productos</option>
       </select>
       <button class="btn btn-outline" onclick="limpiarFiltrosHistorial()">Limpiar filtros</button>
+      <button class="btn btn-outline" onclick="exportarVentasCSV()">⬇ Exportar CSV</button>
     </div>
     <div class="card" style="padding:12px 0 0; overflow:hidden;">
       <div style="display:flex; justify-content:space-between; padding:0 16px 12px; align-items:center;">
@@ -670,9 +715,25 @@
         <div class="stat-value" id="caja-digital">$0</div>
       </div>
     </div>
+
+    <div class="card" style="margin-bottom:20px;">
+      <div class="card-title">
+        🔒 Cierre de caja
+        <button class="btn btn-gold btn-sm" style="float:right;" onclick="abrirModalCierre()">Cerrar caja ahora</button>
+      </div>
+      <p style="font-size:12px; color:var(--text-muted); margin-bottom:10px;" id="cierre-periodo-info">Cargando período actual...</p>
+      <div class="stats-grid" style="grid-template-columns:repeat(4,1fr);">
+        <div class="stat-card"><div class="stat-label">Saldo inicial</div><div class="stat-value" id="cierre-saldo-inicial" style="font-size:16px;">$0</div></div>
+        <div class="stat-card"><div class="stat-label">Ingresos del período</div><div class="stat-value" id="cierre-ingresos" style="font-size:16px; color:var(--success);">$0</div></div>
+        <div class="stat-card"><div class="stat-label">Egresos del período</div><div class="stat-value" id="cierre-egresos" style="font-size:16px; color:var(--danger);">$0</div></div>
+        <div class="stat-card"><div class="stat-label">Saldo esperado</div><div class="stat-value gold" id="cierre-esperado" style="font-size:16px;">$0</div></div>
+      </div>
+      <div id="cierres-historial" style="margin-top:14px;"></div>
+    </div>
     <div style="display:grid; grid-template-columns:1fr 1fr; gap:20px; align-items:start;">
       <div class="card">
         <div class="card-title">+ Movimiento manual</div>
+        <div class="form-group"><label>Fecha</label><input type="date" id="mov-fecha" title="Podés cambiar la fecha para cargar movimientos atrasados"></div>
         <div class="form-group"><label>Tipo</label><select id="mov-tipo"><option value="ingreso">Ingreso</option><option value="egreso">Egreso / Gasto</option></select></div>
         <div class="form-group"><label>Concepto</label><input type="text" id="mov-concepto" placeholder="Ej: Pago de servicio, retiro de caja..."></div>
         <div class="form-row">
@@ -682,8 +743,126 @@
         <button class="btn btn-primary" style="width:100%; justify-content:center;" onclick="registrarMovimiento()">Registrar movimiento</button>
       </div>
       <div class="card">
-        <div class="card-title">📋 Últimos movimientos</div>
+        <div class="card-title">📋 Movimientos</div>
+        <div class="filters-row" style="margin-bottom:10px; gap:8px; flex-wrap:wrap;">
+          <input type="date" id="mov-f-desde" onchange="renderCaja()" title="Desde">
+          <input type="date" id="mov-f-hasta" onchange="renderCaja()" title="Hasta">
+          <select id="mov-f-tipo" onchange="renderCaja()">
+            <option value="">Todos</option>
+            <option value="ingreso">Ingresos</option>
+            <option value="egreso">Egresos</option>
+          </select>
+          <button class="btn btn-outline btn-sm" onclick="limpiarFiltrosCaja()">Limpiar</button>
+          <button class="btn btn-outline btn-sm" onclick="exportarCajaCSV()">⬇ Exportar CSV</button>
+        </div>
         <div id="lista-movimientos"><div class="loader"><div class="spinner"></div></div></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: editar movimiento de caja -->
+  <div class="modal-overlay" id="modal-editar-mov">
+    <div class="modal" style="max-width:420px;">
+      <div class="modal-header">
+        <span>✏️ Editar movimiento</span>
+        <button class="close-btn" onclick="cerrarModal('modal-editar-mov')">×</button>
+      </div>
+      <div class="modal-body">
+        <input type="hidden" id="em-id">
+        <div class="form-group"><label>Fecha</label><input type="date" id="em-fecha"></div>
+        <div class="form-group"><label>Tipo</label><select id="em-tipo"><option value="ingreso">Ingreso</option><option value="egreso">Egreso / Gasto</option></select></div>
+        <div class="form-group"><label>Concepto</label><input type="text" id="em-concepto"></div>
+        <div class="form-row">
+          <div class="form-group"><label>Monto ($)</label><input type="number" id="em-monto"></div>
+          <div class="form-group"><label>Medio de pago</label><select id="em-medio"><option value="efectivo">Efectivo</option><option value="transferencia">Transferencia</option></select></div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-outline" onclick="cerrarModal('modal-editar-mov')">Cancelar</button>
+        <button class="btn btn-primary" onclick="guardarEdicionMovimiento()">Guardar cambios</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: fusionar clientes duplicados -->
+  <div class="modal-overlay" id="modal-fusionar-cliente">
+    <div class="modal" style="max-width:460px;">
+      <div class="modal-header">
+        <span>🔗 Fusionar clientes duplicados</span>
+        <button class="close-btn" onclick="cerrarModal('modal-fusionar-cliente')">×</button>
+      </div>
+      <div class="modal-body">
+        <p style="font-size:12px; color:var(--text-muted); margin-bottom:12px;">Usalo cuando el mismo cliente quedó cargado dos veces (por ejemplo por una tilde o un espacio de más). Se junta todo en la cuenta que elijas como "principal" y se borra la otra.</p>
+        <div class="form-group">
+          <label>Cuenta que se mantiene (principal)</label>
+          <select id="fus-principal"></select>
+        </div>
+        <div class="form-group">
+          <label>Cuenta duplicada (se va a borrar)</label>
+          <select id="fus-duplicada"></select>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-outline" onclick="cerrarModal('modal-fusionar-cliente')">Cancelar</button>
+        <button class="btn btn-primary" onclick="fusionarClientes()">Fusionar cuentas</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: editar movimiento de cuenta corriente -->
+  <div class="modal-overlay" id="modal-editar-ccmov">
+    <div class="modal" style="max-width:420px;">
+      <div class="modal-header">
+        <span>✏️ Editar movimiento de cuenta</span>
+        <button class="close-btn" onclick="cerrarModal('modal-editar-ccmov')">×</button>
+      </div>
+      <div class="modal-body">
+        <input type="hidden" id="ecm-cliente">
+        <input type="hidden" id="ecm-idx">
+        <div class="form-group"><label>Fecha</label><input type="date" id="ecm-fecha"></div>
+        <div class="form-group"><label>Detalle</label><input type="text" id="ecm-detalle"></div>
+        <div class="form-group" id="ecm-monto-wrap"><label>Monto ($)</label><input type="number" id="ecm-monto"></div>
+        <p id="ecm-nota-venta" style="display:none; font-size:11px; color:var(--text-muted);">El monto de una venta no se puede editar acá — corregilo desde el Historial de Ventas.</p>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-outline" onclick="cerrarModal('modal-editar-ccmov')">Cancelar</button>
+        <button class="btn btn-primary" onclick="guardarEdicionCCMov()">Guardar cambios</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: cierre de caja -->
+  <div class="modal-overlay" id="modal-cierre-caja">
+    <div class="modal" style="max-width:460px;">
+      <div class="modal-header">
+        <span>🔒 Cerrar caja</span>
+        <button class="close-btn" onclick="cerrarModal('modal-cierre-caja')">×</button>
+      </div>
+      <div class="modal-body">
+        <p style="font-size:13px; margin-bottom:10px;">Saldo esperado según el sistema: <strong id="cc-esperado-modal">$0</strong></p>
+        <div class="form-group"><label>Contá el dinero real y poné el total acá ($)</label><input type="number" id="cc-saldo-real" placeholder="0"></div>
+        <div class="form-group"><label>Observaciones (opcional)</label><input type="text" id="cc-observaciones" placeholder="Ej: faltaron $500 de vuelto..."></div>
+        <p id="cc-diferencia-preview" style="font-size:13px; font-weight:600; margin-top:6px;"></p>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-outline" onclick="cerrarModal('modal-cierre-caja')">Cancelar</button>
+        <button class="btn btn-primary" onclick="confirmarCierreCaja()">Confirmar cierre</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: historial de movimientos de stock de un producto -->
+  <div class="modal-overlay" id="modal-historial-stock">
+    <div class="modal" style="max-width:460px;">
+      <div class="modal-header">
+        <span>📋 Historial de stock — <span id="hs-nombre"></span></span>
+        <button class="close-btn" onclick="cerrarModal('modal-historial-stock')">×</button>
+      </div>
+      <div class="modal-body">
+        <div id="detalle-stock-movs"></div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-outline" onclick="cerrarModal('modal-historial-stock')">Cerrar</button>
       </div>
     </div>
   </div>
@@ -696,9 +875,13 @@
     <div style="display:grid; grid-template-columns:1fr 1fr; gap:20px; align-items:start;">
       <!-- Panel izquierdo: lista de clientes -->
       <div class="card">
-        <div class="card-title">Clientes registrados</div>
+        <div class="card-title">
+          Clientes registrados
+          <button class="btn btn-outline btn-sm" style="float:right;" onclick="abrirModalFusion()" title="Unir dos cuentas que son en realidad la misma persona (ej. 'Fabián' y 'Fabian')">🔗 Fusionar duplicados</button>
+        </div>
         <div class="filters-row" style="margin-bottom:12px;">
           <input type="text" id="cli-search" placeholder="Buscar cliente..." oninput="renderClientes()">
+          <button class="btn btn-outline btn-sm" onclick="exportarClientesCSV()">⬇ CSV</button>
         </div>
         <div id="lista-clientes"><div class="loader"><div class="spinner"></div></div></div>
       </div>
@@ -732,6 +915,7 @@
               </div>
             </div>
             <div class="form-group"><label>Detalle (opcional)</label><input type="text" id="pago-detalle" placeholder="Ej: Pago parcial..."></div>
+            <div class="form-group"><label>Fecha (opcional, por defecto hoy)</label><input type="date" id="pago-fecha" title="Podés cambiar la fecha para cargar pagos atrasados"></div>
             <button class="btn btn-primary" style="width:100%; justify-content:center;" onclick="registrarPagoCliente()">💳 Registrar pago</button>
           </div>
 
@@ -745,6 +929,70 @@
           <div style="margin-top:16px;">
             <div style="font-size:12px; font-weight:600; text-transform:uppercase; letter-spacing:0.06em; color:var(--text-muted); margin-bottom:10px;">Historial de compras</div>
             <div id="detalle-historial-compras"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- PROVEEDORES -->
+  <div class="page" id="page-proveedores">
+    <div class="section-title">🚚 Proveedores</div>
+    <div class="section-sub">Listado de proveedores, cuenta corriente (lo que les debemos) e historial de compras.</div>
+
+    <div style="display:grid; grid-template-columns:1fr 1fr; gap:20px; align-items:start;">
+      <!-- Panel izquierdo: lista de proveedores -->
+      <div class="card">
+        <div class="card-title">Proveedores registrados</div>
+        <div class="filters-row" style="margin-bottom:12px;">
+          <input type="text" id="prov-search" placeholder="Buscar proveedor..." oninput="renderProveedores()">
+        </div>
+        <div id="lista-proveedores"><div class="loader"><div class="spinner"></div></div></div>
+      </div>
+
+      <!-- Panel derecho: detalle del proveedor seleccionado -->
+      <div id="panel-proveedor-detalle" style="display:none;">
+        <div class="card">
+          <div class="card-title" id="detalle-proveedor-nombre">—</div>
+          <div style="display:flex; gap:12px; margin-bottom:16px; flex-wrap:wrap;">
+            <div class="stat-card" style="flex:1; min-width:120px;">
+              <div class="stat-label">Le debemos</div>
+              <div class="stat-value" id="detalle-prov-saldo" style="font-size:20px;">$0</div>
+            </div>
+            <div class="stat-card" style="flex:1; min-width:120px;">
+              <div class="stat-label">Compras totales</div>
+              <div class="stat-value" id="detalle-prov-compras-total" style="font-size:20px;">$0</div>
+            </div>
+          </div>
+
+          <!-- Registrar pago a proveedor -->
+          <div style="background:var(--cream); border-radius:var(--radius); padding:14px; margin-bottom:16px;">
+            <div style="font-size:12px; font-weight:600; text-transform:uppercase; letter-spacing:0.06em; color:var(--text-muted); margin-bottom:10px;">Registrar Pago al Proveedor</div>
+            <div class="form-row">
+              <div class="form-group"><label>Monto ($)</label><input type="number" id="prov-pago-monto" placeholder="0"></div>
+              <div class="form-group"><label>Medio</label>
+                <select id="prov-pago-medio">
+                  <option value="efectivo">Efectivo</option>
+                  <option value="transferencia">Transferencia</option>
+                  <option value="debito">Débito</option>
+                </select>
+              </div>
+            </div>
+            <div class="form-group"><label>Detalle (opcional)</label><input type="text" id="prov-pago-detalle" placeholder="Ej: Pago parcial..."></div>
+            <div class="form-group"><label>Fecha (opcional, por defecto hoy)</label><input type="date" id="prov-pago-fecha" title="Podés cambiar la fecha para cargar pagos atrasados"></div>
+            <button class="btn btn-primary" style="width:100%; justify-content:center;" onclick="registrarPagoProveedor()">💳 Registrar pago</button>
+          </div>
+
+          <!-- Movimientos cc -->
+          <div>
+            <div style="font-size:12px; font-weight:600; text-transform:uppercase; letter-spacing:0.06em; color:var(--text-muted); margin-bottom:10px;">Cuenta Corriente</div>
+            <div id="detalle-prov-movimientos"></div>
+          </div>
+
+          <!-- Historial compras -->
+          <div style="margin-top:16px;">
+            <div style="font-size:12px; font-weight:600; text-transform:uppercase; letter-spacing:0.06em; color:var(--text-muted); margin-bottom:10px;">Historial de compras</div>
+            <div id="detalle-prov-historial-compras"></div>
           </div>
         </div>
       </div>
@@ -800,6 +1048,10 @@
         <div class="form-group"><label>Bodega / Marca</label><input type="text" id="prod-bodega" placeholder="Ej: Chandon, Trapiche..."></div>
         <div class="form-group"><label>Varietal / Descripción</label><input type="text" id="prod-varietal" placeholder="Ej: Malbec, Torrontés..."></div>
       </div>
+      <div class="form-row">
+        <div class="form-group"><label>Código</label><input type="text" id="prod-codigo" placeholder="Ej: 21307"></div>
+        <div class="form-group"><label>Imagen (URL)</label><input type="text" id="prod-imagen" placeholder="https://..."></div>
+      </div>
       <div class="form-row-3">
         <div class="form-group"><label>Precio Botella ($) *</label><input type="number" id="prod-precio" placeholder="0"></div>
         <div class="form-group"><label>Precio Caja ($)</label><input type="number" id="prod-precioCaja" placeholder="0"></div>
@@ -828,6 +1080,7 @@
     <div class="modal-body">
       <p style="font-size:14px; margin-bottom:14px;" id="ajuste-nombre"></p>
       <div class="form-group"><label>Nuevo stock (unidades)</label><input type="number" id="ajuste-qty" placeholder="0" min="0"></div>
+      <div class="form-group"><label>Motivo del ajuste</label><input type="text" id="ajuste-motivo" placeholder="Ej: rotura, conteo físico, error de carga..."></div>
       <input type="hidden" id="ajuste-id">
     </div>
     <div class="modal-footer">
@@ -1016,6 +1269,7 @@ function initFirebase(config) {
 function setDBStatus(ok) {
   const dot = document.getElementById('db-dot');
   const lbl = document.getElementById('db-label');
+  const proj = document.getElementById('db-project');
   if (!dot || !lbl) return;
   if (ok)             { 
     dot.className='db-dot ok';    
@@ -1023,11 +1277,23 @@ function setDBStatus(ok) {
   }
   else if (modoLocal) { 
     dot.className='db-dot';       
-    lbl.textContent='⚪ Modo local'; 
+    // ✅ FIX: "Modo local" ahora se ve en rojo/alerta, no como un estado normal más.
+    //    En este modo NADA de lo que se registre se guarda en Firebase ni se
+    //    comparte con otros dispositivos — y puede perderse si se borra el
+    //    navegador. Antes era muy fácil no notarlo.
+    dot.className='db-dot error';
+    lbl.textContent='⚠ MODO LOCAL — no sincroniza con la nube';
   }
   else                { 
     dot.className='db-dot error'; 
     lbl.textContent='🔴 Sin conexión'; 
+  }
+  // ✅ Mostrar el Project ID del Firebase conectado en este dispositivo,
+  //    para poder comparar entre celu/PC/tablet y detectar si alguno
+  //    quedó apuntando a un proyecto distinto (causa típica de "datos que faltan").
+  if (proj) {
+    const cfg = getFirebaseConfig();
+    proj.textContent = (ok && cfg && cfg.projectId) ? `· ${cfg.projectId}` : '';
   }
 }
 
@@ -1138,6 +1404,8 @@ function setFechaHoy() {
   if (fechaEl) fechaEl.textContent = hoy.toLocaleDateString('es-AR', opts);
   const cFecha = document.getElementById('c-fecha');
   if (cFecha) cFecha.valueAsDate = hoy;
+  const mFecha = document.getElementById('mov-fecha');
+  if (mFecha) mFecha.valueAsDate = hoy;
   const desde = new Date(hoy); desde.setDate(1);
   const hDesde = document.getElementById('h-desde');
   const hHasta = document.getElementById('h-hasta');
@@ -1161,11 +1429,14 @@ let _unsubscribers = []; // guardar referencias para poder cancelar listeners
 async function cargarTodo() {
   if (modoLocal || !db) {
     // Fallback local sin Firebase
+    // ✅ FIX: sin .limit() — antes cortaba el historial a 200/100 registros
+    //    y los datos más viejos (ej. 2025) dejaban de listarse en la app
+    //    aunque seguían existiendo en Firestore.
     const [ps, vs, cs, ms] = await Promise.all([
       db.collection('productos').orderBy('nombre').get(),
-      db.collection('ventas').orderBy('fecha','desc').limit(200).get(),
-      db.collection('compras').orderBy('fecha','desc').limit(100).get(),
-      db.collection('movimientos').orderBy('fecha','desc').limit(200).get()
+      db.collection('ventas').orderBy('fecha','desc').get(),
+      db.collection('compras').orderBy('fecha','desc').get(),
+      db.collection('movimientos').orderBy('fecha','desc').get()
     ]);
     productos   = ps.docs.map(d => ({id:d.id, ...d.data()}));
     ventas      = vs.docs.map(d => ({id:d.id, ...d.data()}));
@@ -1198,7 +1469,8 @@ async function cargarTodo() {
   }, err => { console.error('[RT] productos error:', err); resolveProductos(); });
 
   // ── VENTAS ──
-  const u2 = db.collection('ventas').orderBy('fecha','desc').limit(200).onSnapshot(snapshot => {
+  // ✅ FIX: se quitó el .limit(200) — cortaba el historial y ocultaba ventas viejas (ej. 2025)
+  const u2 = db.collection('ventas').orderBy('fecha','desc').onSnapshot(snapshot => {
     ventas = snapshot.docs.map(d => ({id:d.id, ...d.data()}));
     resolveVentas();
     renderHistorial();
@@ -1207,7 +1479,8 @@ async function cargarTodo() {
   }, err => { console.error('[RT] ventas error:', err); resolveVentas(); });
 
   // ── COMPRAS ──
-  const u3 = db.collection('compras').orderBy('fecha','desc').limit(100).onSnapshot(snapshot => {
+  // ✅ FIX: se quitó el .limit(100) — misma causa de datos "desaparecidos"
+  const u3 = db.collection('compras').orderBy('fecha','desc').onSnapshot(snapshot => {
     compras = snapshot.docs.map(d => ({id:d.id, ...d.data()}));
     resolveCompras();
     cargarCompras();
@@ -1215,7 +1488,10 @@ async function cargarTodo() {
   }, err => { console.error('[RT] compras error:', err); resolveCompras(); });
 
   // ── MOVIMIENTOS (CAJA) ──
-  const u4 = db.collection('movimientos').orderBy('fecha','desc').limit(200).onSnapshot(snapshot => {
+  // ✅ FIX: se quitó el .limit(200) — esta era la causa de que los movimientos
+  //    de 2025 dejaran de listarse y de que el saldo de caja calculado
+  //    (calcularSaldo) diera un total incorrecto al superar 200 registros.
+  const u4 = db.collection('movimientos').orderBy('fecha','desc').onSnapshot(snapshot => {
     movimientos = snapshot.docs.map(d => ({id:d.id, ...d.data()}));
     resolveMovimientos();
     renderCaja();
@@ -1232,15 +1508,62 @@ async function cargarTodo() {
     console.log('[RT] clientes actualizados:', clientes.length);
   }, err => { console.error('[RT] clientes error:', err); });
 
+  // ── CUENTAS CORRIENTES (saldo de deuda de cada cliente) ──
+  // ✅ FIX: antes el saldo de un cliente solo se cargaba en memoria cuando
+  //    se entraba a su detalle (obtenerCC se llamaba recién ahí). Por eso
+  //    en la lista de "Clientes" la deuda aparecía en $0 / vacía para todos
+  //    hasta que apretabas cada cliente uno por uno. Con este listener se
+  //    cargan todos los saldos de una sola vez apenas se abre la app.
+  const u7 = db.collection('cuentas_corrientes').onSnapshot(snapshot => {
+    snapshot.docs.forEach(d => {
+      cuentasCorrientes[d.id] = { id: d.id, ...d.data() };
+    });
+    renderClientes();
+    if (clienteSeleccionadoId) verDetalleCliente(clienteSeleccionadoId);
+    console.log('[RT] cuentas corrientes actualizadas:', snapshot.docs.length);
+  }, err => { console.error('[RT] cuentas_corrientes error:', err); });
+
   // ── REMITOS ──
-  const u6 = db.collection('remitos').orderBy('fecha','desc').limit(100).onSnapshot(snapshot => {
+  // ✅ FIX: se quitó el .limit(100)
+  const u6 = db.collection('remitos').orderBy('fecha','desc').onSnapshot(snapshot => {
     remitos = snapshot.docs.map(d => ({id:d.id, ...d.data()}));
     renderRemitos();           // tab Remitos
     renderRemitosCompras();    // panel en Compras
     console.log('[RT] remitos actualizados:', remitos.length);
   }, err => { console.error('[RT] remitos error:', err); });
 
-  _unsubscribers = [u1, u2, u3, u4, u5, u6];
+  // ── CIERRES DE CAJA ──
+  const u8 = db.collection('cierres_caja').orderBy('fecha','desc').onSnapshot(snapshot => {
+    cierresCaja = snapshot.docs.map(d => ({id:d.id, ...d.data()}));
+    renderCierreCaja();
+    console.log('[RT] cierres de caja actualizados:', cierresCaja.length);
+  }, err => { console.error('[RT] cierres_caja error:', err); });
+
+  // ── STOCK: HISTORIAL DE MOVIMIENTOS ──
+  const u9 = db.collection('stock_movimientos').orderBy('fecha','desc').onSnapshot(snapshot => {
+    stockMovimientos = snapshot.docs.map(d => ({id:d.id, ...d.data()}));
+    renderMovimientosStock();
+    console.log('[RT] movimientos de stock actualizados:', stockMovimientos.length);
+  }, err => { console.error('[RT] stock_movimientos error:', err); });
+
+  // ── PROVEEDORES ──
+  const u10 = db.collection('proveedores').orderBy('nombre').onSnapshot(snapshot => {
+    proveedores = snapshot.docs.map(d => ({id:d.id, ...d.data()}));
+    renderProveedores();
+    const provDl = document.getElementById('proveedores-list');
+    if (provDl) provDl.innerHTML = proveedores.map(p => `<option value="${p.nombre}">`).join('');
+    console.log('[RT] proveedores actualizados:', proveedores.length);
+  }, err => { console.error('[RT] proveedores error:', err); });
+
+  // ── CUENTAS CORRIENTES DE PROVEEDORES ──
+  const u11 = db.collection('cuentas_corrientes_proveedores').onSnapshot(snapshot => {
+    snapshot.docs.forEach(d => { cuentasCorrientesProv[d.id] = { id: d.id, ...d.data() }; });
+    renderProveedores();
+    if (proveedorSeleccionadoId) verDetalleProveedor(proveedorSeleccionadoId);
+    console.log('[RT] cuentas corrientes de proveedores actualizadas:', snapshot.docs.length);
+  }, err => { console.error('[RT] cuentas_corrientes_proveedores error:', err); });
+
+  _unsubscribers = [u1, u2, u3, u4, u5, u6, u7, u8, u9, u10, u11];
 
   // Esperar que todos los listeners hayan recibido su primer batch
   await Promise.all([pProductos, pVentas, pCompras, pMovimientos]);
@@ -1262,12 +1585,16 @@ async function saveDoc(col, data, id=null) {
         return ref.id;
       }
     } catch(e) {
+      // ✅ FIX: nunca mostrar el error técnico de Firebase al usuario —
+      //    queda en la consola para poder investigarlo, pero en pantalla
+      //    se ve un mensaje claro y accionable.
       console.error(`[Firebase] Error guardando en '${col}':`, e);
       const msg = e.code === 'permission-denied'
-        ? '⚠ Firebase: sin permisos. Revisá las reglas de Firestore.'
-        : '⚠ Error Firebase: ' + e.message;
+        ? '❌ No se pudo guardar: sin permisos de acceso. Avisale a quien armó la app.'
+        : '❌ No se pudo guardar. Verificá tu conexión a internet e intentá de nuevo.';
       toast(msg, 'error');
-      // Fallback: generar ID local
+      // Fallback: generar ID local (el dato queda solo en este dispositivo
+      // hasta que vuelva la conexión — NO está respaldado en la nube)
       return id || ('local_' + Date.now());
     }
   }
@@ -1279,20 +1606,80 @@ async function updateDoc(col, id, data) {
   if (db && !modoLocal && id && !id.startsWith('local_')) {
     try {
       await db.collection(col).doc(id).update(data);
+      return true;
     } catch(e) {
+      // ✅ FIX: antes esto fallaba en silencio — el botón mostraba "listo"
+      //    pero el cambio nunca se guardaba en Firebase. Ahora avisa.
       console.error(`[Firebase] Error actualizando '${col}/${id}':`, e);
+      toast('❌ No se pudo guardar el cambio. Verificá tu conexión e intentá de nuevo.', 'error');
+      return false;
     }
   }
+  return true; // modo local: se considera "guardado" en el caché local
 }
 
 async function deleteDoc(col, id) {
   if (db && !modoLocal && id && !id.startsWith('local_')) {
     try {
       await db.collection(col).doc(id).delete();
+      return true;
     } catch(e) {
+      // ✅ FIX: mismo problema — antes fallaba en silencio.
       console.error(`[Firebase] Error eliminando '${col}/${id}':`, e);
+      toast('❌ No se pudo eliminar. Verificá tu conexión e intentá de nuevo.', 'error');
+      return false;
     }
   }
+  return true;
+}
+
+// ══════════════════════════════════════════════════════════
+// ✅ HISTORIAL DE MOVIMIENTOS DE STOCK
+// Cada vez que el stock de un producto cambia (venta, compra, ajuste,
+// anulación) queda un registro con cuánto había antes y cuánto quedó,
+// para poder auditar "por qué este vino tiene el stock que tiene".
+// Es un log de "mejor esfuerzo": si falla el guardado del registro no
+// se revierte la operación principal (la venta/compra ya se hizo),
+// pero se avisa en consola para poder investigarlo.
+// ══════════════════════════════════════════════════════════
+let stockMovimientos = [];
+
+async function registrarMovimientoStock(prodId, prodNombre, tipo, cantidad, stockAnterior, stockPosterior, motivo, refId) {
+  const mov = {
+    fecha: new Date().toISOString(),
+    prodId, prodNombre, tipo, cantidad,
+    stockAnterior, stockPosterior,
+    motivo: motivo || '',
+    refId: refId || null
+  };
+  try {
+    const id = await saveDoc('stock_movimientos', mov);
+    mov.id = id;
+    stockMovimientos.unshift(mov);
+  } catch(e) {
+    console.error('[Stock] No se pudo registrar el movimiento de stock (la operación principal sí se guardó):', e);
+  }
+}
+
+function renderMovimientosStock(prodIdFiltro) {
+  const cont = document.getElementById('detalle-stock-movs');
+  if (!cont) return;
+  let lista = stockMovimientos;
+  if (prodIdFiltro) lista = lista.filter(m => m.prodId === prodIdFiltro);
+  lista = lista.slice(0, 50);
+  if (!lista.length) { cont.innerHTML = '<p style="font-size:12px; color:var(--text-muted);">Sin movimientos registrados.</p>'; return; }
+  const iconos = { compra:'📥', venta:'📤', ajuste_positivo:'➕', ajuste_negativo:'➖', anulacion_venta:'↩️', anulacion_compra:'↩️' };
+  cont.innerHTML = '<ul class="mini-list">' + lista.map(m => `
+    <li>
+      <span>${iconos[m.tipo]||'•'} <strong>${m.prodNombre}</strong> <span style="font-size:11px; color:var(--text-muted);">${formatFechaCorta(m.fecha)}${m.motivo?' · '+m.motivo:''}</span></span>
+      <span style="font-size:12px; color:var(--text-muted);">${m.stockAnterior} → <strong>${m.stockPosterior}</strong></span>
+    </li>`).join('') + '</ul>';
+}
+
+function verHistorialStockProducto(prodId, nombre) {
+  document.getElementById('hs-nombre').textContent = nombre;
+  renderMovimientosStock(prodId);
+  abrirModal('modal-historial-stock');
 }
 
 // ══════════════════════════════════════════════════════════
@@ -1330,6 +1717,132 @@ const CATALOGO_INICIAL = [
   {nombre:'Cerveza Corona x 330 Pack x 6 Botellas',    tipo:'Cerveza', bodega:'AB InBev',        varietal:'Lager',              precioCaja:15600, precio:2600,  costo:0, stock:0, stockMin:12},
   {nombre:'Cerveza Corona 0 x 330 Pack x 4 Botellas',  tipo:'Cerveza', bodega:'AB InBev',        varietal:'Lager Sin Alcohol',  precioCaja:8560,  precio:2140,  costo:0, stock:0, stockMin:8},
 ];
+
+// ══════════════════════════════════════════════════════════
+// ✅ Lista de precios Agosto 2026 (según planilla del 1/8/2026)
+// Se usa desde "🔄 Sincronizar lista Agosto 2026" en la pestaña Stock.
+// IMPORTANTE: nunca pisa el stock de un producto que ya existe —
+// solo corrige precio/caja/bodega/código. El stock de acá SOLO se usa
+// si el producto no existe todavía y hay que crearlo de cero.
+// bodega = marca/línea (para que "ordenar por bodega" agrupe bien,
+// ej. todos los Nicasia juntos, todos los Trumpeter juntos, etc.)
+// ══════════════════════════════════════════════════════════
+const LISTA_AGOSTO_2026 = [
+  { nombre:'Alamos Malbec', alias:['alamos malbec'], tipo:'Tinto', bodega:'Alamos', varietal:'Malbec', codigo:'330-25', precio:6000, precioCaja:36000, stock:47 },
+  { nombre:'Angelica Zapata Cabernet Franc 2021 x 4', alias:['angelica zapata cabernet franc'], tipo:'Tinto', bodega:'Angélica Zapata', varietal:'Cabernet Franc', codigo:'2713-21', precio:22800, precioCaja:91200, stock:12 },
+  { nombre:'Angelica Zapata Cabernet Sauvignon 2020 x 4', alias:['angelica zapata cabernet sauv'], tipo:'Tinto', bodega:'Angélica Zapata', varietal:'Cabernet Sauvignon', codigo:'297-20', precio:22800, precioCaja:91200, stock:8 },
+  { nombre:'Angelica Zapata Chardonnay x 4 2023', alias:['angelica zapata chardonnay'], tipo:'Blanco', bodega:'Angélica Zapata', varietal:'Chardonnay', codigo:'2296-23', precio:22800, precioCaja:91200, stock:4 },
+  { nombre:'Angelica Zapata Malbec 2021 x 4', alias:['angelica zapata malbec'], tipo:'Tinto', bodega:'Angélica Zapata', varietal:'Malbec', codigo:'285-21', precio:24500, precioCaja:98000, stock:10 },
+  { nombre:'Angelica Zapata Merlot 2021 x 4', alias:['angelica zapata merlot'], tipo:'Tinto', bodega:'Angélica Zapata', varietal:'Merlot', codigo:'29-8021', precio:22800, precioCaja:91200, stock:8 },
+  { nombre:'Catena Zapata Birth Of Cabernet Sauv. 2021', alias:['catena zapata birth of'], tipo:'Tinto', bodega:'Catena Zapata', varietal:'Cabernet Sauvignon', codigo:'2972-21', precio:65800, precioCaja:394800, stock:6 },
+  { nombre:'Catena Zapata Malbec Argentino 2023', alias:['catena zapata malbec argentino'], tipo:'Tinto', bodega:'Catena Zapata', varietal:'Malbec', codigo:'28-9223', precio:62000, precioCaja:372000, stock:25 },
+  { nombre:'DV Catena Cabernet/Malbec', alias:['dv catena cabernet'], tipo:'Tinto', bodega:'DV Catena', varietal:'Blend', codigo:'2372-24', precio:12000, precioCaja:72000, stock:34 },
+  { nombre:'DV Catena Malbec/Malbec', alias:['dv catena malbec'], tipo:'Tinto', bodega:'DV Catena', varietal:'Malbec', codigo:'2200-24', precio:16600, precioCaja:99600, stock:24 },
+  { nombre:'El Enemigo Bonarda 2022', alias:['el enemigo bonarda'], tipo:'Tinto', bodega:'El Enemigo', varietal:'Bonarda', codigo:'485-22mi', precio:20100, precioCaja:120600, stock:6 },
+  { nombre:'El Enemigo Cabernet Franc 2022', alias:['el enemigo cf','el enemigo cabernet franc'], tipo:'Tinto', bodega:'El Enemigo', varietal:'Cabernet Franc', codigo:'49322', precio:20100, precioCaja:120600, stock:12 },
+  { nombre:'El Enemigo Malbec 2022', alias:['el enemigo malbec'], tipo:'Tinto', bodega:'El Enemigo', varietal:'Malbec', codigo:'480-22', precio:20100, precioCaja:120600, stock:0 },
+  { nombre:'Gran Enemigo Cabernet Franc 2022', alias:['gran enemigo cabernet franc'], tipo:'Tinto', bodega:'Gran Enemigo', varietal:'Cabernet Franc', codigo:'497-22', precio:45000, precioCaja:270000, stock:6 },
+  { nombre:'Gran Tomero Malbec 2023', alias:['gran tomero malbec'], tipo:'Tinto', bodega:'Gran Tomero', varietal:'Malbec', codigo:'1080', precio:15000, precioCaja:90000, stock:36 },
+  { nombre:'Gran Tomero Pinot Noir 2025', alias:['gran tomero pinot noir'], tipo:'Tinto', bodega:'Gran Tomero', varietal:'Pinot Noir', codigo:'1086', precio:15000, precioCaja:90000, stock:24 },
+  { nombre:'La Posta MB Pizzella 2024', alias:['la posta mb pizz'], tipo:'Tinto', bodega:'La Posta', varietal:'Malbec', codigo:'2019-24', precio:13000, precioCaja:78000, stock:12 },
+  { nombre:'Luca Malbec 2023', alias:['luca malbec'], tipo:'Tinto', bodega:'Luca', varietal:'Malbec', codigo:'1676-23', precio:28700, precioCaja:172200, stock:6 },
+  { nombre:'Nicasia Blanc de Blancs', alias:['nicasia blanc de blancs'], tipo:'Blanco', bodega:'Nicasia', varietal:'Blanc de Blancs', codigo:'422-24', precio:7600, precioCaja:45600, stock:17 },
+  { nombre:'Nicasia Blend Historico', alias:['nicasia blend historico'], tipo:'Tinto', bodega:'Nicasia', varietal:'Blend', codigo:'4211-25', precio:12000, precioCaja:72000, stock:27 },
+  { nombre:'Nicasia Cabernet Franc', alias:['nicasia cabernet franc'], tipo:'Tinto', bodega:'Nicasia', varietal:'Cabernet Franc', codigo:'421-24', precio:7600, precioCaja:45600, stock:30 },
+  { nombre:'Nicasia Gran Blend', alias:['nicasia gran blend'], tipo:'Tinto', bodega:'Nicasia', varietal:'Blend', codigo:'4206-24', precio:10150, precioCaja:63000, stock:24 },
+  { nombre:'Nicasia Malbec', alias:['nicasia malbec'], tipo:'Tinto', bodega:'Nicasia', varietal:'Malbec', codigo:'420-24', precio:7600, precioCaja:45600, stock:37 },
+  { nombre:'Nicolas Catena Zapata 2022', alias:['nicolas catena zapata'], tipo:'Tinto', bodega:'Catena Zapata', varietal:'Blend', codigo:'1600-22', precio:75000, precioCaja:450000, stock:6 },
+  { nombre:'Rutini Cabernet Franc-Malbec 2024', alias:['rutini cabernet franc-malbec','rutini cabernet franc malbec'], tipo:'Tinto', bodega:'Rutini', varietal:'Cabernet Franc-Malbec', codigo:'21307', precio:15000, precioCaja:90000, stock:3 },
+  { nombre:'Rutini Cabernet Sauvignon-Malbec 2023', alias:['rutini cabernet sauvignon/malbec','rutini cabernet sauvignon-malbec','rutini cabernet sauvignon malbec'], tipo:'Tinto', bodega:'Rutini', varietal:'Cabernet Sauvignon-Malbec', codigo:'21301', precio:15000, precioCaja:90000, stock:2 },
+  { nombre:'Rutini Cabernet Sauvignon-Merlot 2023', alias:['rutini cabernet sauvignon-merlot','rutini cabernet sauvignon merlot'], tipo:'Tinto', bodega:'Rutini', varietal:'Cabernet Sauvignon-Merlot', codigo:'21305', precio:15000, precioCaja:90000, stock:12 },
+  { nombre:'Rutini Cabernet Sauvignon-Syrah 2023', alias:['rutini cabernet sauvignon-syrah','rutini cabernet sauvignon syrah'], tipo:'Tinto', bodega:'Rutini', varietal:'Cabernet Sauvignon-Syrah', codigo:'21309', precio:15000, precioCaja:90000, stock:23 },
+  { nombre:'Rutini Dominio Malbec 2022', alias:['rutini dominio malbec'], tipo:'Tinto', bodega:'Rutini', varietal:'Malbec', codigo:'23902', precio:21700, precioCaja:130200, stock:8 },
+  { nombre:'Rutini Encuentro Cabernet Sauvignon', alias:['rutini encuentro cabernet sauvignon'], tipo:'Tinto', bodega:'Rutini', varietal:'Cabernet Sauvignon', codigo:'21904', precio:11800, precioCaja:70800, stock:30 },
+  { nombre:'Rutini Encuentro Chardonnay', alias:['rutini encuentro chardonnay'], tipo:'Blanco', bodega:'Rutini', varietal:'Chardonnay', codigo:'12801', precio:11800, precioCaja:70800, stock:6 },
+  { nombre:'Rutini Encuentro Malbec', alias:['rutini encuentro malbec'], tipo:'Tinto', bodega:'Rutini', varietal:'Malbec', codigo:'21902', precio:11800, precioCaja:70800, stock:12 },
+  { nombre:'Rutini Sauvignon Blanc 2025', alias:['rutini sauvignon blanc'], tipo:'Blanco', bodega:'Rutini', varietal:'Sauvignon Blanc', codigo:'10701', precio:16500, precioCaja:99000, stock:6 },
+  { nombre:'Saint Felicien Cabernet Franc', alias:['saint felicien cabernet franc'], tipo:'Tinto', bodega:'Saint Felicien', varietal:'Cabernet Franc', codigo:'2540-24', precio:9400, precioCaja:56400, stock:24 },
+  { nombre:'Saint Felicien Cabernet-Merlot', alias:['saint felicien cab-merlot','saint felicien cab merlot'], tipo:'Tinto', bodega:'Saint Felicien', varietal:'Cabernet-Merlot', codigo:'247-24', precio:9400, precioCaja:56400, stock:18 },
+  { nombre:'Saint Felicien Malbec', alias:['saint felicien malbec'], tipo:'Tinto', bodega:'Saint Felicien', varietal:'Malbec', codigo:'265-24', precio:9400, precioCaja:56400, stock:18 },
+  { nombre:'Saint Felicien Pinot Noir', alias:['saint felicien pinot noir'], tipo:'Tinto', bodega:'Saint Felicien', varietal:'Pinot Noir', codigo:'246-23', precio:9400, precioCaja:56400, stock:18 },
+  { nombre:'Saint Felicien Syrah-Malbec Rose x 4', alias:['saint felicien syrah-malbec rose','saint felicien syrah malbec rose'], tipo:'Rosado', bodega:'Saint Felicien', varietal:'Rosé Blend', codigo:'2673-25', precio:32000, precioCaja:128000, stock:10 },
+  { nombre:'San Felipe 12 Uvas', alias:['san felipe 12 uvas','sam felipe 12 uvas'], tipo:'Tinto', bodega:'San Felipe', varietal:'Blend', codigo:'20301', precio:4950, precioCaja:29700, stock:68 },
+  { nombre:'San Felipe Blanco', alias:['san felipe blanco'], tipo:'Blanco', bodega:'San Felipe', varietal:'Blanco', codigo:'101101', precio:4950, precioCaja:29700, stock:11 },
+  { nombre:'San Felipe Tinto', alias:['san felipe tinto'], tipo:'Tinto', bodega:'San Felipe', varietal:'Tinto', codigo:'20101', precio:4950, precioCaja:29700, stock:5 },
+  { nombre:'Tikal Amorio Blend de Malbec 2022', alias:['tikal amorio'], tipo:'Tinto', bodega:'Tikal', varietal:'Blend de Malbec', codigo:'1434-22', precio:28200, precioCaja:169200, stock:6 },
+  { nombre:'Tikal Patriota Malbec-Bonarda 2022', alias:['tikal patriota'], tipo:'Tinto', bodega:'Tikal', varietal:'Malbec-Bonarda', codigo:'1489-22', precio:26300, precioCaja:157800, stock:6 },
+  { nombre:'Tomero Cabernet Franc 2025', alias:['tomero cabernet franc'], tipo:'Tinto', bodega:'Tomero', varietal:'Cabernet Franc', codigo:'1064', precio:7800, precioCaja:46800, stock:18 },
+  { nombre:'Tomero Malbec 2024', alias:['tomero malbec'], tipo:'Tinto', bodega:'Tomero', varietal:'Malbec', codigo:'1004', precio:7800, precioCaja:46800, stock:82 },
+  { nombre:'Tomero Sauvignon Blanc 2025', alias:['tomero sauvignon blanc'], tipo:'Blanco', bodega:'Tomero', varietal:'Sauvignon Blanc', codigo:'1013', precio:7800, precioCaja:46800, stock:6 },
+  { nombre:'Trumpeter Cabernet Sauvignon', alias:['trumpeter cab. sauvignon','trumpeter cabernet sauvignon'], tipo:'Tinto', bodega:'Trumpeter', varietal:'Cabernet Sauvignon', codigo:'27301', precio:7990, precioCaja:47940, stock:0 },
+  { nombre:'Trumpeter Cabernet/Franc', alias:['trumpeter cabernet/franc','trumpeter cabernet franc'], tipo:'Tinto', bodega:'Trumpeter', varietal:'Cabernet Franc', codigo:'27701', precio:7990, precioCaja:47940, stock:38 },
+  { nombre:'Trumpeter Malbec', alias:['trumpeter malbec'], tipo:'Tinto', bodega:'Trumpeter', varietal:'Malbec', codigo:'27201', precio:7990, precioCaja:47940, stock:3 },
+  { nombre:'Trumpeter Malbec Syrah', alias:['trumpeter malbec syrah'], tipo:'Tinto', bodega:'Trumpeter', varietal:'Malbec-Syrah', codigo:'27501', precio:7990, precioCaja:47940, stock:10 },
+  { nombre:'Trumpeter Merlot', alias:['trumpeter merlot'], tipo:'Tinto', bodega:'Trumpeter', varietal:'Merlot', codigo:'27101', precio:7990, precioCaja:47940, stock:6 },
+  { nombre:'Trumpeter Sauvignon Blanc', alias:['trumpeter sauvignon blanc'], tipo:'Blanco', bodega:'Trumpeter', varietal:'Sauvignon Blanc', codigo:'17701', precio:7990, precioCaja:47940, stock:18 },
+  { nombre:'Trumpeter Syrah', alias:['trumpeter syrah'], tipo:'Tinto', bodega:'Trumpeter', varietal:'Syrah', codigo:'27401', precio:7990, precioCaja:47940, stock:19 },
+  { nombre:'UMC Corte de Blancas', alias:['umc corte de blancas'], tipo:'Blanco', bodega:'UMC', varietal:'Corte de Blancas', codigo:'4513', precio:5500, precioCaja:33000, stock:6 },
+  { nombre:'UMC Malbec 2024', alias:['umc malbec'], tipo:'Tinto', bodega:'UMC', varietal:'Malbec', codigo:'4501', precio:5500, precioCaja:33000, stock:60 },
+  { nombre:'Cerveza Corona x 330 Pack x 6 Botellas', alias:['cerveza corona x 330'], tipo:'Cerveza', bodega:'Corona', varietal:'Lager', codigo:'', precio:2990, precioCaja:17940, stock:30 },
+  { nombre:'Cerveza Corona 0 x 330 Pack x 4 Botellas', alias:['cerveza corona 0'], tipo:'Cerveza', bodega:'Corona', varietal:'Lager Sin Alcohol', codigo:'', precio:2525, precioCaja:10100, stock:36 },
+  { nombre:'Cerveza Heineken x 473cm3 Pack x 6', alias:['cerveza heineken'], tipo:'Cerveza', bodega:'Heineken', varietal:'Lager', codigo:'', precio:3540, precioCaja:21240, stock:114 },
+  { nombre:'Fernet Branca', alias:['fernet branca'], tipo:'Otro', bodega:'Fernet Branca', varietal:'Fernet', codigo:'', precio:26000, precioCaja:156000, stock:16 },
+  { nombre:'Bombay Sapphire', alias:['bombay'], tipo:'Otro', bodega:'Bombay', varietal:'Gin', codigo:'', precio:32000, precioCaja:0, stock:9 },
+];
+
+function _normProd(s) {
+  return (s||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[.\-\/]/g,' ').replace(/\s+/g,' ').trim();
+}
+
+async function sincronizarCatalogoAgosto2026() {
+  if (!confirm(`Esto va a:\n\n• Corregir precio, caja, bodega y código de los productos existentes que coincidan con la lista de Agosto 2026 (Rutini, Trumpeter, Nicasia, etc.)\n• Crear los productos nuevos que falten, con el stock indicado en la planilla\n• NUNCA va a tocar el stock de un producto que ya existe\n\n¿Confirmás que querés sincronizar?`)) return;
+
+  const baseImg = prompt('Opcional: pegá la URL base donde subiste las imágenes (ej: https://tusitio.com/imagenes/).\nSi la dejás vacía, no se van a asignar imágenes automáticamente y las podés cargar una por una desde "Editar producto".', '');
+
+  let actualizados = 0, creados = 0;
+  for (const item of LISTA_AGOSTO_2026) {
+    const aliases = [_normProd(item.nombre), ...(item.alias||[]).map(_normProd)];
+    const existente = productos.find(p => {
+      const np = _normProd(p.nombre);
+      return aliases.some(a => np === a || np.includes(a) || a.includes(np));
+    });
+
+    const dataComun = {
+      tipo: item.tipo,
+      bodega: item.bodega,
+      varietal: item.varietal,
+      codigo: item.codigo,
+      precio: item.precio,
+      precioCaja: item.precioCaja
+    };
+
+    if (existente) {
+      // ✅ Solo precio/caja/bodega/varietal/código — el stock NUNCA se toca acá.
+      await updateDoc('productos', existente.id, dataComun);
+      const idx = productos.findIndex(p => p.id === existente.id);
+      if (idx >= 0) productos[idx] = { ...productos[idx], ...dataComun };
+      actualizados++;
+    } else {
+      const nuevo = {
+        nombre: item.nombre,
+        ...dataComun,
+        costo: 0,
+        stock: item.stock || 0,
+        stockMin: STOCK_MIN_DEFAULT,
+        proveedorHabitual: '',
+        imagen: baseImg ? (baseImg.replace(/\/$/,'') + '/' + encodeURIComponent(item.nombre) + '.png') : ''
+      };
+      const newId = await saveDoc('productos', nuevo);
+      productos.push({ id:newId, ...nuevo });
+      creados++;
+    }
+  }
+
+  guardarLocal();
+  renderStock();
+  renderVentasGrid();
+  toast(`✅ Catálogo sincronizado: ${actualizados} corregidos, ${creados} nuevos`, 'success');
+}
 
 // ✅ Carga en memoria (sin Firebase)
 function cargarCatalogoEnMemoria() {
@@ -1384,10 +1897,12 @@ function guardarLocal() {
   // Con Firebase activo y onSnapshot corriendo, localStorage es solo caché de respaldo.
   // NO bloquear el flujo si falla.
   try {
+    // ✅ FIX: se quitó el .slice() — el caché local no debe recortar historial,
+    //    o al entrar en "modo local" (sin Firebase) se pierde de vista lo viejo.
     localStorage.setItem('mallavia_productos',   JSON.stringify(productos));
-    localStorage.setItem('mallavia_ventas',      JSON.stringify(ventas.slice(0, 200)));
-    localStorage.setItem('mallavia_compras',     JSON.stringify(compras.slice(0, 100)));
-    localStorage.setItem('mallavia_movimientos', JSON.stringify(movimientos.slice(0, 200)));
+    localStorage.setItem('mallavia_ventas',      JSON.stringify(ventas));
+    localStorage.setItem('mallavia_compras',     JSON.stringify(compras));
+    localStorage.setItem('mallavia_movimientos', JSON.stringify(movimientos));
     // remitos no se cachean localmente — siempre desde Firebase
   } catch(e) {
     console.warn('[LocalStorage] No se pudo guardar (quota excedida o privado):', e.message);
@@ -1424,6 +1939,7 @@ function showPage(p) {
   if (p === 'caja')      renderCaja();
   if (p === 'ventas')    renderVentasGrid();
   if (p === 'clientes')  renderClientes();
+  if (p === 'proveedores') renderProveedores();
 }
 
 // ══════════════════════════════════════════════════════════
@@ -1504,12 +2020,218 @@ function renderDashboard() {
       }).join('') + '</ul>';
     }
   }
+  // Mejores clientes (por dinero gastado)
+  const topClEl = document.getElementById('dash-top-clientes');
+  if (topClEl) {
+    const periodo = document.getElementById('dash-clientes-periodo')?.value || 'mes';
+    const ventasBase = (periodo==='mes'?ventasMes:ventas).filter(v => v.estado!=='anulada' && v.cliente);
+    const porCliente = {};
+    ventasBase.forEach(v => {
+      const key = v.cliente;
+      if (!porCliente[key]) porCliente[key] = { total:0, compras:0, ultima:v.fecha };
+      porCliente[key].total += (v.total||0);
+      porCliente[key].compras += 1;
+      if (v.fecha > porCliente[key].ultima) porCliente[key].ultima = v.fecha;
+    });
+    const sortedCl = Object.entries(porCliente).sort((a,b) => b[1].total-a[1].total).slice(0,6);
+    if (!sortedCl.length) {
+      topClEl.innerHTML = '<p style="font-size:13px; color:var(--text-muted);">Sin ventas con cliente en este período</p>';
+    } else {
+      topClEl.innerHTML = '<ul class="mini-list">' + sortedCl.map(([nombre, d], i) => `
+        <li>
+          <span><span style="color:var(--gold); font-weight:600; margin-right:6px;">#${i+1}</span>${nombre} <span style="font-size:11px; color:var(--text-muted);">${d.compras} compra${d.compras>1?'s':''} · última ${formatFechaCorta(d.ultima)}</span></span>
+          <span class="badge badge-gold">${formatPeso(d.total)}</span>
+        </li>`).join('') + '</ul>';
+    }
+  }
+
+  // Productos de baja rotación (sin ventas en 60+ días, con stock)
+  const bajaEl = document.getElementById('dash-baja-rotacion');
+  if (bajaEl) {
+    const hace60dias = new Date(Date.now() - 60*24*60*60*1000);
+    const ultimaVentaPorProd = {};
+    ventas.filter(v=>v.estado!=='anulada').forEach(v => {
+      (v.items||[]).forEach(i => {
+        if (!i.prodId) return;
+        if (!ultimaVentaPorProd[i.prodId] || v.fecha > ultimaVentaPorProd[i.prodId]) ultimaVentaPorProd[i.prodId] = v.fecha;
+      });
+    });
+    const bajaRotacion = productos.filter(p => {
+      if (p.activo === false || (p.stock||0) === 0) return false;
+      const ultima = ultimaVentaPorProd[p.id];
+      return !ultima || new Date(ultima) < hace60dias;
+    }).slice(0, 8);
+    if (!bajaRotacion.length) {
+      bajaEl.innerHTML = '<p style="font-size:13px; color:var(--text-muted);">✅ Todo el catálogo tuvo movimiento reciente</p>';
+    } else {
+      bajaEl.innerHTML = '<ul class="mini-list">' + bajaRotacion.map(p => `
+        <li>
+          <span>${p.nombre}</span>
+          <span style="font-size:11px; color:var(--text-muted);">${ultimaVentaPorProd[p.id] ? 'última venta '+formatFechaCorta(ultimaVentaPorProd[p.id]) : 'sin ventas registradas'} · stock: ${p.stock}</span>
+        </li>`).join('') + '</ul>';
+    }
+  }
 }
+// ══════════════════════════════════════════════════════════
+// ✅ BÚSQUEDA GLOBAL — buscar vino, cliente, proveedor o venta a la vez
+// ══════════════════════════════════════════════════════════
+// ══════════════════════════════════════════════════════════
+// ✅ EXPORTACIÓN CSV — se abre directo en Excel/Google Sheets
+// ══════════════════════════════════════════════════════════
+function _descargarCSV(filas, nombreArchivo) {
+  if (!filas.length) { toast('No hay datos para exportar', 'error'); return; }
+  const headers = Object.keys(filas[0]);
+  const escapar = (v) => {
+    const s = (v===null||v===undefined) ? '' : String(v);
+    return /[",\n;]/.test(s) ? '"' + s.replace(/"/g,'""') + '"' : s;
+  };
+  const csv = [headers.join(';'), ...filas.map(f => headers.map(h => escapar(f[h])).join(';'))].join('\n');
+  const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8;' }); // BOM para que Excel lea tildes bien
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = nombreArchivo;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+  toast('✅ CSV descargado', 'success');
+}
+
+function exportarVentasCSV() {
+  const filas = ventas.map(v => ({
+    Fecha: (v.fecha||'').slice(0,10),
+    Cliente: v.cliente||'',
+    Productos: (v.items||[]).map(i=>`${i.qty}x ${i.nombre}`).join(' | '),
+    Subtotal: v.subtotal||v.total||0,
+    Descuento: v.descuento||0,
+    Total: v.total||0,
+    Ganancia: v.ganancia||0,
+    Pago: v.pago||'',
+    Estado: v.estado==='anulada' ? 'ANULADA' : 'Válida',
+    Motivo_anulacion: v.motivoAnulacion||''
+  }));
+  _descargarCSV(filas, `mallavia_ventas_${new Date().toISOString().slice(0,10)}.csv`);
+}
+
+function exportarComprasCSV() {
+  const filas = compras.map(c => ({
+    Fecha: (c.fecha||'').slice(0,10),
+    Proveedor: c.proveedor||'',
+    Remito: c.remito||'',
+    Productos: (c.items||[]).map(i=>`${i.qty}x ${i.nombre}`).join(' | '),
+    Total: c.total||0,
+    Pago: c.pago||''
+  }));
+  _descargarCSV(filas, `mallavia_compras_${new Date().toISOString().slice(0,10)}.csv`);
+}
+
+function exportarStockCSV() {
+  const filas = productos.map(p => ({
+    Nombre: p.nombre||'',
+    Bodega: p.bodega||'',
+    Varietal: p.varietal||'',
+    Tipo: p.tipo||'',
+    Codigo: p.codigo||'',
+    Precio_botella: p.precio||0,
+    Precio_caja: p.precioCaja||0,
+    Costo: p.costo||0,
+    Stock: p.stock||0,
+    Stock_minimo: p.stockMin||STOCK_MIN_DEFAULT,
+    Proveedor_habitual: p.proveedorHabitual||'',
+    Estado: p.activo===false ? 'Desactivado' : 'Activo'
+  }));
+  _descargarCSV(filas, `mallavia_stock_${new Date().toISOString().slice(0,10)}.csv`);
+}
+
+function exportarClientesCSV() {
+  const filas = clientes.map(c => {
+    const cc = cuentasCorrientes[c.id];
+    return {
+      Nombre: c.nombre||'',
+      Saldo_deuda: cc ? (cc.saldo||0) : 0,
+      Cantidad_movimientos_CC: cc ? (cc.movimientos||[]).length : 0
+    };
+  });
+  _descargarCSV(filas, `mallavia_clientes_${new Date().toISOString().slice(0,10)}.csv`);
+}
+
+function exportarCajaCSV() {
+  const filas = movimientos.map(m => ({
+    Fecha: (m.fecha||'').slice(0,10),
+    Tipo: m.tipo||'',
+    Concepto: m.concepto||'',
+    Monto: m.monto||0,
+    Medio: m.medio||''
+  }));
+  _descargarCSV(filas, `mallavia_caja_${new Date().toISOString().slice(0,10)}.csv`);
+}
+
+function renderBusquedaGlobal() {
+  const q = (document.getElementById('busqueda-global')?.value || '').trim().toLowerCase();
+  const cont = document.getElementById('busqueda-global-resultados');
+  if (!cont) return;
+  if (q.length < 2) { cont.style.display = 'none'; return; }
+
+  const secciones = [];
+
+  const prods = productos.filter(p => (p.nombre||'').toLowerCase().includes(q) || (p.bodega||'').toLowerCase().includes(q) || (p.codigo||'').toLowerCase().includes(q)).slice(0,5);
+  if (prods.length) secciones.push({ titulo:'🍷 Vinos', items: prods.map(p => ({
+    label: p.nombre, sub: `${p.bodega||''} · Stock: ${p.stock||0} · ${formatPeso(p.precio||0)}`,
+    onclick: `showPage('stock'); cerrarBusquedaGlobal();`
+  })) });
+
+  const clis = clientes.filter(c => (c.nombre||'').toLowerCase().includes(q)).slice(0,5);
+  if (clis.length) secciones.push({ titulo:'👥 Clientes', items: clis.map(c => {
+    const saldo = cuentasCorrientes[c.id]?.saldo || 0;
+    return { label: c.nombre, sub: saldo>0 ? `Debe ${formatPeso(saldo)}` : 'Sin deuda',
+      onclick: `showPage('clientes'); verDetalleCliente('${c.id}'); cerrarBusquedaGlobal();` };
+  }) });
+
+  const provs = proveedores.filter(p => (p.nombre||'').toLowerCase().includes(q)).slice(0,5);
+  if (provs.length) secciones.push({ titulo:'🚚 Proveedores', items: provs.map(p => {
+    const saldo = cuentasCorrientesProv[p.id]?.saldo || 0;
+    return { label: p.nombre, sub: saldo>0 ? `Le debemos ${formatPeso(saldo)}` : 'Sin deuda',
+      onclick: `showPage('proveedores'); verDetalleProveedor('${p.id}'); cerrarBusquedaGlobal();` };
+  }) });
+
+  const vts = ventas.filter(v => (v.cliente||'').toLowerCase().includes(q) || (v.id||'').toLowerCase().includes(q)).slice(0,5);
+  if (vts.length) secciones.push({ titulo:'🧾 Ventas', items: vts.map(v => ({
+    label: `${v.cliente||'Sin nombre'} — ${formatPeso(v.total||0)}`, sub: formatFechaCorta(v.fecha),
+    onclick: `showPage('historial'); cerrarBusquedaGlobal();`
+  })) });
+
+  if (!secciones.length) {
+    cont.innerHTML = '<p style="font-size:12px; color:var(--text-muted); padding:10px;">Sin resultados para "'+q+'"</p>';
+  } else {
+    cont.innerHTML = secciones.map(s => `
+      <div style="margin-bottom:8px;">
+        <div style="font-size:11px; font-weight:700; text-transform:uppercase; color:var(--text-muted); padding:4px 6px;">${s.titulo}</div>
+        ${s.items.map(it => `<div onclick="${it.onclick}" style="padding:6px 8px; border-radius:6px; cursor:pointer;" onmouseover="this.style.background='var(--cream)'" onmouseout="this.style.background='transparent'">
+          <div style="font-size:13px; font-weight:500;">${it.label}</div>
+          <div style="font-size:11px; color:var(--text-muted);">${it.sub}</div>
+        </div>`).join('')}
+      </div>`).join('');
+  }
+  cont.style.display = 'block';
+}
+
+function cerrarBusquedaGlobal() {
+  document.getElementById('busqueda-global-resultados').style.display = 'none';
+  document.getElementById('busqueda-global').value = '';
+}
+
+document.addEventListener('click', (e) => {
+  const cont = document.getElementById('busqueda-global-resultados');
+  const input = document.getElementById('busqueda-global');
+  if (cont && input && !cont.contains(e.target) && e.target !== input) cont.style.display = 'none';
+});
+
+function filtrarVinos() { renderVentasGrid(); }
 
 // ══════════════════════════════════════════════════════════
 // VENTAS GRID
 // ══════════════════════════════════════════════════════════
-function filtrarVinos() { renderVentasGrid(); }
 
 function renderVentasGrid() {
   const q    = (document.getElementById('wine-search')?.value||'').toLowerCase();
@@ -1522,7 +2244,7 @@ function renderVentasGrid() {
   if (cliDl) cliDl.innerHTML = clientes.map(c => `<option value="${c.nombre}">`).join('');
 
   const filtrados = productos.filter(p => {
-    return p.nombre.toLowerCase().includes(q) && (!tipo || p.tipo === tipo);
+    return p.activo !== false && p.nombre.toLowerCase().includes(q) && (!tipo || p.tipo === tipo);
   });
 
   if (!filtrados.length) {
@@ -1530,21 +2252,38 @@ function renderVentasGrid() {
     return;
   }
 
-  grid.innerHTML = filtrados.map(p => {
+  // ✅ Ordenar y agrupar por bodega/marca (ej. todos los Nicasia juntos,
+  //    todos los Trumpeter juntos, etc.), y alfabético dentro de cada grupo.
+  const ordenados = filtrados.slice().sort((a,b) => {
+    const ba = (a.bodega||'zzz').localeCompare(b.bodega||'zzz');
+    if (ba !== 0) return ba;
+    return (a.nombre||'').localeCompare(b.nombre||'');
+  });
+
+  let bodegaActual = null;
+  let html = '';
+  ordenados.forEach(p => {
+    if (p.bodega !== bodegaActual) {
+      bodegaActual = p.bodega;
+      html += `<div class="wine-group-header">${bodegaActual || 'Sin bodega/marca'}</div>`;
+    }
     const sinStock = (p.stock||0) === 0;
     const bajito   = (p.stock||0) > 0 && (p.stock||0) <= (p.stockMin||STOCK_MIN_DEFAULT);
     const onclick  = sinStock ? '' : `onclick="agregarAlCarrito('${p.id}')"`;
     const pCaja = p.precioCaja ? `<span style="font-size:11px; color:var(--text-muted);">Caja: ${formatPeso(p.precioCaja)}</span>` : '';
-    return `<div class="wine-card${sinStock?' out':''}" ${onclick}>
+    const img = p.imagen ? `<img src="${p.imagen}" class="wine-card-img" alt="" loading="lazy" onerror="this.style.display='none'">` : '';
+    html += `<div class="wine-card${sinStock?' out':''}" ${onclick}>
+      ${img}
       <div class="wine-card-name">${p.nombre}</div>
-      <div class="wine-card-info">${p.tipo||''} ${p.bodega?'· '+p.bodega:''} ${p.varietal?'· '+p.varietal:''}</div>
+      <div class="wine-card-info">${p.tipo||''} ${p.varietal?'· '+p.varietal:''}</div>
       <div class="wine-card-price">${formatPeso(p.precio||0)}</div>
       ${pCaja}
       <div class="wine-card-stock" style="color:${sinStock?'var(--danger)':bajito?'var(--warning)':'var(--success)'}">
         ${sinStock?'Sin stock':bajito?`Stock bajo: ${p.stock} u.`:`Stock: ${p.stock} u.`}
       </div>
     </div>`;
-  }).join('');
+  });
+  grid.innerHTML = html;
 }
 
 let _pendingProdId = null;
@@ -1594,6 +2333,17 @@ function agregarItemCarrito(prodId, precio, tipoVenta) {
   toast(`${prod.nombre} (${tipoVenta}) agregado`);
 }
 
+// ✅ Calcula subtotal, descuento (en % o $) y total final del carrito
+function calcularTotalConDescuento() {
+  const subtotal = carrito.reduce((a,c) => a + c.precio*c.qty, 0);
+  const descValor = parseFloat(document.getElementById('venta-descuento')?.value) || 0;
+  const descTipo  = document.getElementById('venta-descuento-tipo')?.value || 'pct';
+  let descuentoMonto = descTipo === 'pct' ? subtotal * (descValor/100) : descValor;
+  descuentoMonto = Math.max(0, Math.min(descuentoMonto, subtotal)); // nunca negativo ni mayor al subtotal
+  const total = subtotal - descuentoMonto;
+  return { subtotal, descuentoMonto, total };
+}
+
 function renderCarrito() {
   const body = document.getElementById('carrito-body');
   const btn  = document.getElementById('btn-vender');
@@ -1602,11 +2352,13 @@ function renderCarrito() {
   if (!carrito.length) {
     body.innerHTML = `<div class="carrito-empty"><div class="ico">🍷</div>Seleccioná productos para agregar al pedido</div>`;
     document.getElementById('carrito-total').textContent = '$0';
+    document.getElementById('carrito-subtotal').textContent = '$0';
+    document.getElementById('carrito-desc-row').style.display = 'none';
     if (btn) btn.disabled = true;
     return;
   }
 
-  const total = carrito.reduce((a,c) => a + c.precio*c.qty, 0);
+  const { subtotal, descuentoMonto, total } = calcularTotalConDescuento();
   body.innerHTML = `<div class="carrito-items">${carrito.map((c,i) => `
     <div class="carrito-item" style="flex-wrap:wrap; gap:4px;">
       <span class="carrito-item-name" style="width:100%;">${c.nombre}</span>
@@ -1627,6 +2379,14 @@ function renderCarrito() {
       <span class="carrito-item-total">${formatPeso(c.precio*c.qty)}</span>
     </div>`).join('')}
   </div>`;
+  document.getElementById('carrito-subtotal').textContent = formatPeso(subtotal);
+  const descRow = document.getElementById('carrito-desc-row');
+  if (descuentoMonto > 0) {
+    descRow.style.display = 'flex';
+    document.getElementById('carrito-descuento-monto').textContent = '-' + formatPeso(descuentoMonto);
+  } else {
+    descRow.style.display = 'none';
+  }
   document.getElementById('carrito-total').textContent = formatPeso(total);
   if (btn) btn.disabled = false;
 }
@@ -1654,14 +2414,20 @@ function cambiarQty(i, delta) {
   renderCarrito();
 }
 
-function limpiarCarrito() { carrito = []; renderCarrito(); }
+function limpiarCarrito() {
+  carrito = [];
+  const descInput = document.getElementById('venta-descuento');
+  if (descInput) descInput.value = 0;
+  renderCarrito();
+}
 
 async function procesarVenta() {
   if (!carrito.length) return;
   const cliente = document.getElementById('venta-cliente').value.trim();
   const pago    = document.getElementById('venta-pago').value;
-  const total   = carrito.reduce((a,c) => a + c.precio*c.qty, 0);
-  const gananciaTotal = carrito.reduce((a,c) => a + (c.precio - (c.costoUnit||0))*c.qty, 0);
+  const { subtotal, descuentoMonto, total } = calcularTotalConDescuento();
+  // El descuento sale directo de la ganancia (el costo de cada botella no cambia)
+  const gananciaTotal = carrito.reduce((a,c) => a + (c.precio - (c.costoUnit||0))*c.qty, 0) - descuentoMonto;
 
   // MEJORA 1: usar fecha del input, con fallback a hoy
   const fechaInput = document.getElementById('venta-fecha')?.value;
@@ -1670,7 +2436,7 @@ async function procesarVenta() {
     : new Date().toISOString();
 
   const venta = {
-    fecha, cliente, pago, total, ganancia: gananciaTotal,
+    fecha, cliente, pago, subtotal, descuento: descuentoMonto, total, ganancia: gananciaTotal,
     items: carrito.map(c => ({prodId:c.prodId, nombre:c.nombre, precio:c.precio, qty:c.qty, tipoVenta:c.tipoVenta||'botella', costoUnit:c.costoUnit||0}))
   };
 
@@ -1685,12 +2451,14 @@ async function procesarVenta() {
   venta.id = id;
   ventas.unshift(venta);
 
-  // Actualizar stock
+  // Actualizar stock (con log de movimiento)
   for (const item of carrito) {
     const prod = productos.find(p => p.id === item.prodId);
     if (prod) {
-      prod.stock = Math.max(0, (prod.stock||0) - item.qty);
+      const stockAnterior = prod.stock||0;
+      prod.stock = Math.max(0, stockAnterior - item.qty);
       await updateDoc('productos', prod.id, { stock: prod.stock });
+      await registrarMovimientoStock(prod.id, prod.nombre, 'venta', item.qty, stockAnterior, prod.stock, `Venta #${id}`, id);
     }
   }
 
@@ -1754,7 +2522,7 @@ function imprimirComprobante() { window.print(); }
 function renderStock() {
   const q    = (document.getElementById('stock-search')?.value||'').toLowerCase();
   const tipo = document.getElementById('stock-tipo')?.value||'';
-  const sort = document.getElementById('stock-sort')?.value||'nombre';
+  const sort = document.getElementById('stock-sort')?.value||'bodega';
   let filtrados = productos.filter(p => p.nombre.toLowerCase().includes(q) && (!tipo || p.tipo===tipo));
   
   // Sorting
@@ -1763,7 +2531,13 @@ function renderStock() {
     case 'stock-desc': filtrados.sort((a,b) => (b.stock||0)-(a.stock||0)); break;
     case 'precio-asc': filtrados.sort((a,b) => (a.precio||0)-(b.precio||0)); break;
     case 'precio-desc':filtrados.sort((a,b) => (b.precio||0)-(a.precio||0)); break;
-    default: filtrados.sort((a,b) => a.nombre.localeCompare(b.nombre));
+    case 'nombre':      filtrados.sort((a,b) => a.nombre.localeCompare(b.nombre)); break;
+    // ✅ "Bodega/Marca" agrupa todos los de la misma bodega juntos
+    //    (ej. todos los Nicasia, todos los Trumpeter) y alfabético adentro.
+    default: filtrados.sort((a,b) => {
+      const bc = (a.bodega||'zzz').localeCompare(b.bodega||'zzz');
+      return bc !== 0 ? bc : a.nombre.localeCompare(b.nombre);
+    });
   }
   
   const tbody = document.getElementById('tbody-stock');
@@ -1772,15 +2546,24 @@ function renderStock() {
   if (!filtrados.length) {
     tbody.innerHTML = '<tr><td colspan="8" style="text-align:center;padding:32px; color:var(--text-muted);">No hay productos. Importá tu Excel o agregá uno manualmente.</td></tr>';
   } else {
+    let bodegaActual = null;
+    const soloBodega = sort === 'bodega';
     tbody.innerHTML = filtrados.map(p => {
+      let header = '';
+      if (soloBodega && p.bodega !== bodegaActual) {
+        bodegaActual = p.bodega;
+        header = `<tr class="group-row"><td colspan="8" style="background:var(--bg-soft,#f5f5f5); font-weight:700; font-size:11px; text-transform:uppercase; letter-spacing:0.4px; color:var(--text-muted); padding:6px 12px;">${bodegaActual || 'Sin bodega/marca'}</td></tr>`;
+      }
       const stk   = p.stock||0;
       const min   = p.stockMin||STOCK_MIN_DEFAULT;
       const badge = stk===0 ? 'badge-out' : stk<=min ? 'badge-low' : 'badge-ok';
       const label = stk===0 ? 'Sin stock' : stk<=min ? 'Stock bajo' : 'OK';
       const safeName = p.nombre.replace(/'/g,"\\'").replace(/"/g,'&quot;');
       const rowStyle = stk===0 ? 'style="opacity:0.5; background:var(--danger-bg);"' : stk<=min ? 'style="background:#fffbe6;"' : '';
-      return `<tr ${rowStyle}>
-        <td><strong>${p.nombre}</strong>${p.proveedorHabitual?`<br><span style="font-size:10px;color:var(--text-muted);">Prov: ${p.proveedorHabitual}</span>`:''}</td>
+      const thumb = p.imagen ? `<img src="${p.imagen}" alt="" style="width:28px;height:28px;object-fit:contain;border-radius:4px;vertical-align:middle;margin-right:6px;" onerror="this.style.display='none'">` : '';
+      const inactivo = p.activo === false;
+      return header + `<tr ${rowStyle}${inactivo?' style="opacity:0.45;"':''}>
+        <td>${thumb}<strong>${p.nombre}</strong>${inactivo?' <span class="badge badge-out">Desactivado</span>':''}${p.codigo?`<br><span style="font-size:10px;color:var(--text-muted);">Cód: ${p.codigo}</span>`:''}${p.proveedorHabitual?`<br><span style="font-size:10px;color:var(--text-muted);">Prov: ${p.proveedorHabitual}</span>`:''}</td>
         <td><span class="badge badge-wine">${p.tipo||'-'}</span></td>
         <td style="color:var(--text-muted)">${p.bodega||'-'}</td>
         <td class="text-right"><strong>${formatPeso(p.precio||0)}</strong></td>
@@ -1789,8 +2572,11 @@ function renderStock() {
         <td class="text-center"><span class="badge ${badge}">${label}</span></td>
         <td class="text-center">
           <button class="btn btn-outline btn-sm" onclick="abrirAjuste('${p.id}','${safeName}',${stk})">Ajustar</button>
+          <button class="btn btn-outline btn-sm" onclick="verHistorialStockProducto('${p.id}','${safeName}')" title="Ver historial de stock">📋</button>
           <button class="btn btn-outline btn-sm" onclick="editarProducto('${p.id}')" style="margin-left:4px;">✏</button>
-          <button class="btn btn-danger btn-sm" onclick="eliminarProducto('${p.id}')" style="margin-left:4px;">🗑</button>
+          ${inactivo
+            ? `<button class="btn btn-outline btn-sm" onclick="reactivarProducto('${p.id}')" style="margin-left:4px;">↺ Reactivar</button>`
+            : `<button class="btn btn-danger btn-sm" onclick="eliminarProducto('${p.id}')" style="margin-left:4px;">🗑</button>`}
         </td>
       </tr>`;
     }).join('');
@@ -1812,6 +2598,8 @@ function abrirModalProducto() {
   document.getElementById('prod-tipo').value     = 'Tinto';
   document.getElementById('prod-bodega').value   = '';
   document.getElementById('prod-varietal').value = '';
+  document.getElementById('prod-codigo').value   = '';
+  document.getElementById('prod-imagen').value   = '';
   document.getElementById('prod-precio').value   = '';
   document.getElementById('prod-precioCaja').value = '';
   document.getElementById('prod-costo').value    = '';
@@ -1830,6 +2618,8 @@ function editarProducto(id) {
   document.getElementById('prod-tipo').value     = p.tipo||'Tinto';
   document.getElementById('prod-bodega').value   = p.bodega||'';
   document.getElementById('prod-varietal').value = p.varietal||'';
+  document.getElementById('prod-codigo').value   = p.codigo||'';
+  document.getElementById('prod-imagen').value   = p.imagen||'';
   document.getElementById('prod-precio').value   = p.precio||'';
   document.getElementById('prod-precioCaja').value = p.precioCaja||'';
   document.getElementById('prod-costo').value    = p.costo||'';
@@ -1854,6 +2644,8 @@ async function guardarProducto() {
     tipo:     document.getElementById('prod-tipo').value,
     bodega:   document.getElementById('prod-bodega').value.trim(),
     varietal: document.getElementById('prod-varietal').value.trim(),
+    codigo:   document.getElementById('prod-codigo').value.trim(),
+    imagen:   document.getElementById('prod-imagen').value.trim(),
     precio,
     precioCaja: parseFloat(document.getElementById('prod-precioCaja').value)||0,
     costo:    parseFloat(document.getElementById('prod-costo').value)||0,
@@ -1883,15 +2675,20 @@ function abrirAjuste(id, nombre, actual) {
   document.getElementById('ajuste-id').value    = id;
   document.getElementById('ajuste-nombre').textContent = nombre;
   document.getElementById('ajuste-qty').value   = actual;
+  document.getElementById('ajuste-motivo').value = '';
   abrirModal('modal-ajuste');
 }
 
 async function confirmarAjuste() {
-  const id  = document.getElementById('ajuste-id').value;
-  const qty = parseFloat(document.getElementById('ajuste-qty').value)||0;
-  await updateDoc('productos', id, { stock: qty });
+  const id     = document.getElementById('ajuste-id').value;
+  const qty    = parseFloat(document.getElementById('ajuste-qty').value)||0;
+  const motivo = document.getElementById('ajuste-motivo').value.trim();
   const p = productos.find(x => x.id===id);
+  const stockAnterior = p ? (p.stock||0) : 0;
+  if (!motivo) { toast('Indicá el motivo del ajuste (rotura, conteo, etc.)','error'); return; }
+  await updateDoc('productos', id, { stock: qty });
   if (p) p.stock = qty;
+  await registrarMovimientoStock(id, p?.nombre||'', qty>=stockAnterior?'ajuste_positivo':'ajuste_negativo', Math.abs(qty-stockAnterior), stockAnterior, qty, motivo);
   guardarLocal();
   cerrarModal('modal-ajuste');
   renderStock();
@@ -1899,14 +2696,45 @@ async function confirmarAjuste() {
   toast('Stock actualizado', 'success');
 }
 
+// ✅ FIX: no borrar físicamente un producto con historial (ventas/compras
+//    asociadas) — se desactiva en cambio, para no romper esas ventas viejas
+//    que quedarían apuntando a un producto inexistente.
+function tieneMovimientosHistoricos(prodId) {
+  const enVentas  = ventas.some(v => (v.items||[]).some(i => i.prodId === prodId));
+  const enCompras = compras.some(c => (c.items||[]).some(i => i.prodId === prodId));
+  return enVentas || enCompras;
+}
+
 async function eliminarProducto(id) {
-  if (!confirm('¿Eliminar este producto?')) return;
+  const p = productos.find(x => x.id === id);
+  if (!p) return;
+  if (tieneMovimientosHistoricos(id)) {
+    if (!confirm(`"${p.nombre}" tiene ventas o compras registradas — borrarlo dejaría ese historial roto.\n\n¿Querés DESACTIVARLO en cambio? (deja de aparecer para vender, pero conserva el historial)`)) return;
+    await updateDoc('productos', id, { activo: false });
+    p.activo = false;
+    guardarLocal();
+    renderStock();
+    renderVentasGrid();
+    toast('Producto desactivado (sigue en el historial)', 'success');
+    return;
+  }
+  if (!confirm('¿Eliminar este producto? No tiene ventas ni compras asociadas.')) return;
   await deleteDoc('productos', id);
   productos = productos.filter(p => p.id !== id);
   guardarLocal();
   renderStock();
   renderVentasGrid();
   toast('Producto eliminado');
+}
+
+async function reactivarProducto(id) {
+  await updateDoc('productos', id, { activo: true });
+  const p = productos.find(x => x.id === id);
+  if (p) p.activo = true;
+  guardarLocal();
+  renderStock();
+  renderVentasGrid();
+  toast('Producto reactivado', 'success');
 }
 
 // ══════════════════════════════════════════════════════════
@@ -2120,9 +2948,20 @@ async function registrarCompra() {
     })
   };
 
+  // ✅ Vincular con el proveedor como entidad (se crea automáticamente
+  //    si es la primera vez, igual que con los clientes)
+  const proveedorId = await buscarOCrearProveedor(proveedor);
+  compra.proveedorId = proveedorId;
+
   const id = await saveDoc('compras', compra);
   compra.id = id;
   compras.unshift(compra);
+
+  // ✅ Si la compra es "a crédito", ahora sí queda registrado que le
+  //    debemos esa plata al proveedor (antes esto se perdía por completo).
+  if (proveedorId && pago === 'credito-proveedor' && calcTotal > 0) {
+    await agregarMovimientoCCProveedor(proveedorId, 'compra', calcTotal, fecha, `Compra${remito?' remito '+remito:''} #${id}`);
+  }
 
   // ✅ FIX #1: Guardar también en colección 'remitos' con addDoc (ID único)
   // Esto alimenta la tab de Remitos y permite eliminarlos individualmente
@@ -2131,7 +2970,10 @@ async function registrarCompra() {
       await db.collection('remitos').add({
         proveedor: compra.proveedor,
         remito: compra.remito || '',
-        fecha: new Date().toISOString(),
+        // ✅ FIX: antes acá siempre se guardaba new Date() (el instante en que
+        //    se cargaba la compra), ignorando la fecha real que el usuario
+        //    eligió para la compra. Ahora usa la misma fecha que la compra.
+        fecha: new Date(fecha + 'T12:00:00').toISOString(),
         items: compra.items.map(i => ({ prodId: i.prodId, nombre: i.nombre, qty: i.qty, precio: i.precio })),
         compraId: id,
         _createdAt: firebase.firestore.FieldValue.serverTimestamp()
@@ -2139,14 +2981,16 @@ async function registrarCompra() {
     } catch(e) { console.warn('[Remitos] No se pudo crear remito asociado:', e.message); }
   }
 
-  // Actualizar stock y precio de compra
+  // Actualizar stock y precio de compra (con log de movimiento)
   for (const item of items) {
     const prod = productos.find(p => p.id===item.prodId);
     if (prod) {
-      prod.stock = (prod.stock||0) + item.qty;
+      const stockAnterior = prod.stock||0;
+      prod.stock = stockAnterior + item.qty;
       if (item.precio) prod.costo = item.precio;
       if (proveedor) prod.proveedorHabitual = proveedor;
       await updateDoc('productos', prod.id, {stock:prod.stock, costo:prod.costo||0, proveedorHabitual: prod.proveedorHabitual||''});
+      await registrarMovimientoStock(prod.id, prod.nombre, 'compra', item.qty, stockAnterior, prod.stock, `Compra a ${proveedor}`, id);
     }
   }
 
@@ -2305,8 +3149,8 @@ function renderHistorial() {
     return pasaFecha && pasaPago && pasaProd;
   });
 
-  const total = filtradas.reduce((a,v) => a+(v.total||0), 0);
-  const totalGanancia = filtradas.reduce((a,v) => a+(v.ganancia||0), 0);
+  const total = filtradas.filter(v=>v.estado!=='anulada').reduce((a,v) => a+(v.total||0), 0);
+  const totalGanancia = filtradas.filter(v=>v.estado!=='anulada').reduce((a,v) => a+(v.ganancia||0), 0);
 
   // Si hay filtro por producto, mostrar cuántas unidades se vendieron
   let resumenProd = '';
@@ -2325,21 +3169,24 @@ function renderHistorial() {
     return;
   }
 
-  tbody.innerHTML = filtradas.map(v => `
-    <tr>
+  tbody.innerHTML = filtradas.map(v => {
+    const anulada = v.estado === 'anulada';
+    return `
+    <tr ${anulada?'style="opacity:0.55;"':''}>
       <td>${formatFechaCorta(v.fecha)}</td>
-      <td>${v.cliente||'—'}</td>
-      <td style="font-size:12px; color:var(--text-muted);">${(v.items||[]).map(i=>`${i.qty}x ${i.nombre}`).join(', ')}</td>
+      <td>${v.cliente||'—'} ${anulada?'<span class="badge badge-out" style="margin-left:4px;">ANULADA</span>':''}</td>
+      <td style="font-size:12px; color:var(--text-muted);">${(v.items||[]).map(i=>`${i.qty}x ${i.nombre}`).join(', ')}${anulada && v.motivoAnulacion ? `<br><em>Motivo: ${v.motivoAnulacion}</em>`:''}</td>
       <td><span class="badge badge-wine">${v.pago||'—'}</span></td>
-      <td class="text-right"><strong>${formatPeso(v.total||0)}</strong></td>
+      <td class="text-right"><strong style="${anulada?'text-decoration:line-through;':''}">${formatPeso(v.total||0)}</strong></td>
       <td class="text-right" style="color:var(--success);">${v.ganancia ? formatPeso(v.ganancia) : '—'}</td>
       <td class="text-center" style="white-space:nowrap;">
         <button class="btn btn-outline btn-sm" onclick='mostrarComprobanteHistorial(${JSON.stringify(v).replace(/'/g,"&#39;")})'>Ver</button>
         <button class="btn btn-outline btn-sm" onclick='generarRemito(${JSON.stringify(v).replace(/'/g,"&#39;")})' style="margin-left:3px;">📄</button>
         <button class="btn btn-outline btn-sm" onclick='generarBoleta(${JSON.stringify(v).replace(/'/g,"&#39;")},"C")' style="margin-left:3px;">🧾</button>
-        <button class="btn btn-danger btn-sm" onclick="eliminarVenta('${v.id}')" style="margin-left:3px;">🗑</button>
+        ${anulada ? '' : `<button class="btn btn-danger btn-sm" onclick="anularVenta('${v.id}')" style="margin-left:3px;" title="Anular venta">✕</button>`}
       </td>
-    </tr>`).join('');
+    </tr>`;
+  }).join('');
 }
 
 function mostrarComprobanteHistorial(v) { mostrarComprobante(v); }
@@ -2374,21 +3221,203 @@ function renderCaja() {
   document.getElementById('caja-saldo-total').textContent = formatPeso(s.total);
   document.getElementById('caja-efectivo').textContent    = formatPeso(s.efectivo);
   document.getElementById('caja-digital').textContent     = formatPeso(s.digital);
+  renderCierreCaja();
 
   const el = document.getElementById('lista-movimientos');
   if (!el) return;
-  if (!movimientos.length) {
-    el.innerHTML = '<p style="font-size:13px; color:var(--text-muted);">No hay movimientos registrados.</p>';
+
+  // ✅ Filtros por fecha/tipo — antes la lista SIEMPRE mostraba solo los
+  //    últimos 15 y no había forma de buscar un movimiento viejo para
+  //    corregirle la fecha.
+  const desde = document.getElementById('mov-f-desde')?.value || '';
+  const hasta = document.getElementById('mov-f-hasta')?.value || '';
+  const tipoF = document.getElementById('mov-f-tipo')?.value || '';
+
+  let lista = movimientos.filter(m => {
+    const fecha = (m.fecha||'').slice(0,10);
+    const pasaFecha = (!desde || fecha>=desde) && (!hasta || fecha<=hasta);
+    const pasaTipo  = !tipoF || m.tipo===tipoF;
+    return pasaFecha && pasaTipo;
+  });
+
+  if (!lista.length) {
+    el.innerHTML = '<p style="font-size:13px; color:var(--text-muted);">No hay movimientos para este filtro.</p>';
     return;
   }
-  el.innerHTML = '<ul class="mini-list">' + movimientos.slice(0,15).map(m => `
+
+  // Sin filtro activo: mostrar los últimos 30 para no saturar la vista.
+  // Con filtro activo: mostrar todo lo que coincida (para poder ubicar y corregir).
+  const conFiltro = !!(desde || hasta || tipoF);
+  const mostrar = conFiltro ? lista : lista.slice(0, 30);
+
+  el.innerHTML = '<ul class="mini-list">' + mostrar.map(m => `
     <li>
       <span>
         <span style="color:${m.tipo==='ingreso'?'var(--success)':'var(--danger)'}; font-size:13px; margin-right:4px;">${m.tipo==='ingreso'?'↑':'↓'}</span>
         ${m.concepto||'—'} <span style="font-size:11px; color:var(--text-muted);">${formatFechaCorta(m.fecha)}</span>
       </span>
-      <span style="font-weight:600; color:${m.tipo==='ingreso'?'var(--success)':'var(--danger)'};">${m.tipo==='ingreso'?'+':'-'}${formatPeso(m.monto||0)}</span>
-    </li>`).join('') + '</ul>';
+      <span style="display:flex; align-items:center; gap:8px;">
+        <span style="font-weight:600; color:${m.tipo==='ingreso'?'var(--success)':'var(--danger)'};">${m.tipo==='ingreso'?'+':'-'}${formatPeso(m.monto||0)}</span>
+        <button class="btn btn-outline btn-sm" onclick="abrirEdicionMovimiento('${m.id}')" title="Editar">✏️</button>
+        <button class="btn btn-danger btn-sm" onclick="eliminarMovimientoManual('${m.id}')" title="Eliminar">🗑</button>
+      </span>
+    </li>`).join('') + '</ul>'
+    + (!conFiltro && lista.length > 30 ? `<p style="font-size:11px; color:var(--text-muted); margin-top:8px;">Mostrando los últimos 30 de ${lista.length}. Usá los filtros de fecha para ver más atrás.</p>` : '');
+}
+
+function limpiarFiltrosCaja() {
+  document.getElementById('mov-f-desde').value = '';
+  document.getElementById('mov-f-hasta').value = '';
+  document.getElementById('mov-f-tipo').value  = '';
+  renderCaja();
+}
+
+// ══════════════════════════════════════════════════════════
+// ✅ APERTURA / CIERRE DE CAJA
+// El "período actual" es todo lo que pasó desde el último cierre
+// registrado (o desde el principio, si nunca se cerró caja).
+// Al cerrar: se cuenta la plata real, se compara contra lo que el
+// sistema esperaba, y se guarda la diferencia — auditable, para
+// siempre, no se puede editar después.
+// ══════════════════════════════════════════════════════════
+function calcularPeriodoActual() {
+  const ultimoCierre = cierresCaja[0] || null; // ya vienen ordenados desc por fecha
+  const fechaCorte = ultimoCierre ? ultimoCierre.fecha : null;
+  const saldoInicial = ultimoCierre ? (ultimoCierre.saldoReal || 0) : 0;
+
+  const movsPeriodo = fechaCorte
+    ? movimientos.filter(m => new Date(m.fecha) > new Date(fechaCorte))
+    : movimientos;
+
+  let ingresos = 0, egresos = 0;
+  movsPeriodo.forEach(m => {
+    if (m.tipo === 'ingreso') ingresos += (m.monto||0);
+    else egresos += (m.monto||0);
+  });
+
+  const saldoEsperado = saldoInicial + ingresos - egresos;
+  return { ultimoCierre, saldoInicial, ingresos, egresos, saldoEsperado, movsPeriodo };
+}
+
+function renderCierreCaja() {
+  const infoEl = document.getElementById('cierre-periodo-info');
+  if (!infoEl) return; // tab caja no está montada todavía
+
+  const { ultimoCierre, saldoInicial, ingresos, egresos, saldoEsperado } = calcularPeriodoActual();
+
+  infoEl.textContent = ultimoCierre
+    ? `Período abierto desde el último cierre: ${formatFechaCorta(ultimoCierre.fecha)}`
+    : 'Todavía no se hizo ningún cierre de caja — el período actual incluye todo el historial.';
+
+  document.getElementById('cierre-saldo-inicial').textContent = formatPeso(saldoInicial);
+  document.getElementById('cierre-ingresos').textContent      = formatPeso(ingresos);
+  document.getElementById('cierre-egresos').textContent       = formatPeso(egresos);
+  document.getElementById('cierre-esperado').textContent      = formatPeso(saldoEsperado);
+
+  const histEl = document.getElementById('cierres-historial');
+  if (!histEl) return;
+  if (!cierresCaja.length) {
+    histEl.innerHTML = '<p style="font-size:12px; color:var(--text-muted);">Todavía no hay cierres registrados.</p>';
+    return;
+  }
+  histEl.innerHTML = '<p style="font-size:12px; font-weight:600; margin-bottom:6px; color:var(--text-muted);">Historial de cierres</p><ul class="mini-list">' +
+    cierresCaja.slice(0, 10).map(c => {
+      const dif = c.diferencia || 0;
+      const color = dif === 0 ? 'var(--success)' : (dif > 0 ? 'var(--success)' : 'var(--danger)');
+      return `<li>
+        <span>${formatFechaCorta(c.fecha)} <span style="font-size:11px; color:var(--text-muted);">esperado ${formatPeso(c.saldoEsperado||0)} · real ${formatPeso(c.saldoReal||0)}</span></span>
+        <span style="font-weight:600; color:${color};">${dif===0?'✓ Exacto':(dif>0?'+':'')+formatPeso(dif)}</span>
+      </li>`;
+    }).join('') + '</ul>';
+}
+
+function abrirModalCierre() {
+  const { saldoEsperado } = calcularPeriodoActual();
+  document.getElementById('cc-esperado-modal').textContent = formatPeso(saldoEsperado);
+  document.getElementById('cc-saldo-real').value = '';
+  document.getElementById('cc-observaciones').value = '';
+  document.getElementById('cc-diferencia-preview').textContent = '';
+  document.getElementById('cc-saldo-real').oninput = () => {
+    const real = parseFloat(document.getElementById('cc-saldo-real').value) || 0;
+    const dif = real - saldoEsperado;
+    const el = document.getElementById('cc-diferencia-preview');
+    if (!document.getElementById('cc-saldo-real').value) { el.textContent = ''; return; }
+    el.textContent = dif === 0 ? '✓ Coincide exacto' : (dif > 0 ? `Sobran ${formatPeso(dif)}` : `Faltan ${formatPeso(Math.abs(dif))}`);
+    el.style.color = dif === 0 ? 'var(--success)' : 'var(--danger)';
+  };
+  abrirModal('modal-cierre-caja');
+}
+
+async function confirmarCierreCaja() {
+  const saldoReal = parseFloat(document.getElementById('cc-saldo-real').value);
+  const observaciones = document.getElementById('cc-observaciones').value.trim();
+  if (isNaN(saldoReal)) { toast('Contá la plata e ingresá el total', 'error'); return; }
+
+  const { saldoInicial, ingresos, egresos, saldoEsperado } = calcularPeriodoActual();
+  const diferencia = saldoReal - saldoEsperado;
+
+  if (!confirm(`¿Confirmás el cierre de caja?\n\nSaldo esperado: ${formatPeso(saldoEsperado)}\nSaldo real: ${formatPeso(saldoReal)}\nDiferencia: ${diferencia===0?'Ninguna':formatPeso(diferencia)}\n\nEsto queda registrado como definitivo y no se puede editar después.`)) return;
+
+  const cierre = {
+    fecha: new Date().toISOString(),
+    saldoInicial, ingresos, egresos, saldoEsperado, saldoReal, diferencia,
+    observaciones
+  };
+  const id = await saveDoc('cierres_caja', cierre);
+  cierre.id = id;
+  cierresCaja.unshift(cierre);
+
+  cerrarModal('modal-cierre-caja');
+  renderCierreCaja();
+  toast(diferencia === 0 ? '✅ Caja cerrada, cuadra exacto' : `✅ Caja cerrada — diferencia de ${formatPeso(diferencia)}`, 'success');
+}
+
+// ✅ Permite corregir la fecha (u otro dato) de un movimiento ya cargado —
+//    pensado especialmente para arreglar movimientos que quedaron con la
+//    fecha del día en que se tipearon en vez de su fecha real.
+function abrirEdicionMovimiento(id) {
+  const m = movimientos.find(x => x.id === id);
+  if (!m) { toast('Movimiento no encontrado', 'error'); return; }
+  document.getElementById('em-id').value       = id;
+  document.getElementById('em-fecha').value    = (m.fecha||'').slice(0,10);
+  document.getElementById('em-tipo').value     = m.tipo || 'ingreso';
+  document.getElementById('em-concepto').value = m.concepto || '';
+  document.getElementById('em-monto').value    = m.monto || 0;
+  document.getElementById('em-medio').value    = m.medio || 'efectivo';
+  abrirModal('modal-editar-mov');
+}
+
+async function guardarEdicionMovimiento() {
+  const id       = document.getElementById('em-id').value;
+  const fechaInp = document.getElementById('em-fecha').value;
+  const tipo     = document.getElementById('em-tipo').value;
+  const concepto = document.getElementById('em-concepto').value.trim();
+  const monto    = parseFloat(document.getElementById('em-monto').value) || 0;
+  const medio    = document.getElementById('em-medio').value;
+
+  if (!concepto) { toast('Completá el concepto', 'error'); return; }
+  if (!monto)    { toast('Completá el monto', 'error');    return; }
+  if (!fechaInp) { toast('Elegí una fecha', 'error');      return; }
+
+  const fecha = new Date(fechaInp + 'T12:00:00').toISOString();
+  const data  = { fecha, tipo, concepto, monto, medio };
+
+  await updateDoc('movimientos', id, data);
+  const idx = movimientos.findIndex(m => m.id === id);
+  if (idx >= 0) movimientos[idx] = { ...movimientos[idx], ...data };
+  guardarLocal();
+  cerrarModal('modal-editar-mov');
+  renderCaja();
+  toast('✅ Movimiento actualizado', 'success');
+}
+
+async function eliminarMovimientoManual(id) {
+  if (!confirm('¿Eliminar este movimiento de caja? Esta acción no se puede deshacer.')) return;
+  await deleteDoc('movimientos', id);
+  movimientos = movimientos.filter(m => m.id !== id);
+  guardarLocal();
+  renderCaja();
+  toast('🗑 Movimiento eliminado', 'success');
 }
 
 async function registrarMovimiento() {
@@ -2396,11 +3425,17 @@ async function registrarMovimiento() {
   const concepto= document.getElementById('mov-concepto').value.trim();
   const monto   = parseFloat(document.getElementById('mov-monto').value)||0;
   const medio   = document.getElementById('mov-medio').value;
+  // ✅ FIX: antes no existía este campo y la fecha del movimiento SIEMPRE era
+  //    el instante exacto de carga (new Date()). Al cargar movimientos
+  //    atrasados, todos quedaban con la fecha del día en que se los tipeaba,
+  //    no con la fecha real del movimiento.
+  const fechaInput = document.getElementById('mov-fecha')?.value;
+  const fecha = fechaInput ? new Date(fechaInput + 'T12:00:00').toISOString() : new Date().toISOString();
 
   if (!concepto) { toast('Completá el concepto','error'); return; }
   if (!monto)    { toast('Completá el monto','error');    return; }
 
-  const mov = { fecha:new Date().toISOString(), concepto, monto, tipo, medio };
+  const mov = { fecha, concepto, monto, tipo, medio };
   const id  = await saveDoc('movimientos', mov);
   mov.id = id;
   movimientos.unshift(mov);
@@ -2461,6 +3496,10 @@ function guardarFirebaseConfig() {
 }
 
 function saltarSetup() {
+  // ✅ FIX: confirmación explícita — "modo local" guarda todo solo en este
+  //    navegador, no se sincroniza con Firebase ni con otros dispositivos,
+  //    y se puede perder si se borra el caché del navegador.
+  if (!confirm('⚠ Vas a entrar en MODO LOCAL.\n\nEn este modo los datos se guardan SOLO en este navegador, no se sincronizan con Firebase ni con otros dispositivos, y se pueden perder si se borra el caché.\n\n¿Seguro que querés continuar sin conectar Firebase?')) return;
   document.getElementById('setup-overlay').style.display = 'none';
   modoLocal = true;
   setDBStatus(false);
@@ -2505,19 +3544,23 @@ function toast(msg, type='') {
 // ══════════════════════════════════════════════════════════
 // ══ MÓDULO: ELIMINAR VENTAS + RESTAURAR STOCK ══
 // ══════════════════════════════════════════════════════════
-async function eliminarVenta(id) {
+async function anularVenta(id) {
   const venta = ventas.find(v => v.id === id);
   if (!venta) { toast('Venta no encontrada', 'error'); return; }
+  if (venta.estado === 'anulada') { toast('Esta venta ya está anulada', 'error'); return; }
 
   const itemsText = (venta.items||[]).map(i => `${i.qty}x ${i.nombre}`).join(', ');
-  if (!confirm(`¿Eliminar esta venta?\n\nCliente: ${venta.cliente||'Sin nombre'}\nTotal: ${formatPeso(venta.total||0)}\nProductos: ${itemsText}\n\n⚠ Se restaurará el stock y se ajustará la caja.`)) return;
+  if (!confirm(`¿Anular esta venta?\n\nCliente: ${venta.cliente||'Sin nombre'}\nTotal: ${formatPeso(venta.total||0)}\nProductos: ${itemsText}\n\n⚠ Se restaurará el stock y se ajustará la caja. La venta queda en el historial marcada como ANULADA (no se borra).`)) return;
+  const motivo = prompt('Motivo de la anulación (opcional, pero recomendado):', '') || '';
 
-  // 1. Restaurar stock de cada producto
+  // 1. Restaurar stock de cada producto (con log de movimiento)
   for (const item of (venta.items||[])) {
     const prod = productos.find(p => p.id === item.prodId);
     if (prod) {
-      prod.stock = (prod.stock||0) + item.qty;
+      const stockAnterior = prod.stock||0;
+      prod.stock = stockAnterior + item.qty;
       await updateDoc('productos', prod.id, { stock: prod.stock });
+      await registrarMovimientoStock(prod.id, prod.nombre, 'anulacion_venta', item.qty, stockAnterior, prod.stock, `Anulación venta #${id}${motivo?': '+motivo:''}`, id);
     }
   }
 
@@ -2525,11 +3568,11 @@ async function eliminarVenta(id) {
   if (venta.clienteId) {
     await agregarMovimientoCC(
       venta.clienteId, 'anulacion', venta.total,
-      new Date().toISOString(), `Anulación venta #${id}`
+      new Date().toISOString(), `Anulación venta #${id}${motivo?': '+motivo:''}`
     );
   }
 
-  // 3. 💰 FIX #5 — Ajustar caja SOLO si la venta NO era cuenta corriente
+  // 3. 💰 Ajustar caja SOLO si la venta NO era cuenta corriente
   //    Si era cuenta corriente, el dinero nunca entró a caja → no restar
   if (venta.pago !== 'cuenta-corriente') {
     // Buscar el movimiento de ingreso correspondiente a esta venta
@@ -2558,14 +3601,15 @@ async function eliminarVenta(id) {
   }
   // ⚠ Si era cuenta corriente: NO tocamos caja (venta.pago === 'cuenta-corriente')
 
-  // 4. Eliminar en Firestore
-  await deleteDoc('ventas', id);
-
-  // 5. Quitar del estado local
-  ventas = ventas.filter(v => v.id !== id);
+  // 4. ✅ FIX: marcar como ANULADA en vez de borrar — la venta queda para
+  //    siempre en el historial, auditable, con su motivo.
+  const dataAnulacion = { estado: 'anulada', motivoAnulacion: motivo, fechaAnulacion: new Date().toISOString() };
+  await updateDoc('ventas', id, dataAnulacion);
+  const idx = ventas.findIndex(v => v.id === id);
+  if (idx >= 0) ventas[idx] = { ...ventas[idx], ...dataAnulacion };
   guardarLocal();
 
-  // 6. Refrescar UI
+  // 5. Refrescar UI
   renderHistorial();
   renderStock();
   renderVentasGrid();
@@ -2577,7 +3621,7 @@ async function eliminarVenta(id) {
     await verDetalleCliente(clienteSeleccionadoId);
   }
   
-  toast('🗑 Venta eliminada, stock restaurado y caja ajustada', 'success');
+  toast('✕ Venta anulada — stock restaurado, caja ajustada, y queda en el historial', 'success');
 }
 
 // ══════════════════════════════════════════════════════════
@@ -2600,12 +3644,23 @@ async function cargarClientes() {
   }
 }
 
+// ✅ FIX: normaliza nombres (espacios repetidos + tildes) para no crear
+//    un cliente/cuenta corriente duplicada por una tipeada levemente distinta
+//    (ej. "Fabián" vs "Fabian", o "Juan  Pérez" con doble espacio).
+function _normalizarNombre(s) {
+  return (s||'')
+    .trim()
+    .toLowerCase()
+    .normalize('NFD').replace(/[\u0300-\u036f]/g, '') // saca tildes/acentos
+    .replace(/\s+/g, ' '); // colapsa espacios múltiples
+}
+
 async function buscarOCrearCliente(nombre) {
   if (!nombre) return null;
-  const nombreNorm = nombre.trim().toLowerCase();
+  const nombreNorm = _normalizarNombre(nombre);
 
-  // Buscar en caché local primero
-  let cli = clientes.find(c => c.nombre.toLowerCase() === nombreNorm);
+  // Buscar en caché local primero (con nombre normalizado y protegido contra undefined)
+  let cli = clientes.find(c => _normalizarNombre(c.nombre) === nombreNorm);
   if (cli) return cli.id;
 
   // Si no existe, crearlo
@@ -2629,6 +3684,170 @@ async function buscarOCrearCliente(nombre) {
 // ══ MÓDULO: CUENTA CORRIENTE ══
 // ══════════════════════════════════════════════════════════
 let cuentasCorrientes = {}; // clienteId → { id, saldo, movimientos[] }
+let cierresCaja = []; // historial de cierres de caja (apertura/cierre)
+let proveedores = []; // ✅ FIX: esta declaración se había perdido — causaba
+                       // un crash real si se cargaba una compra antes de
+                       // que respondiera el listener de Firebase.
+let cuentasCorrientesProv = {}; // proveedorId → { saldo, movimientos[] }
+let proveedorSeleccionadoId = null;
+
+function _normalizarNombreProv(s) { return _normalizarNombre(s); }
+
+async function buscarOCrearProveedor(nombre) {
+  if (!nombre) return null;
+  const nombreNorm = _normalizarNombreProv(nombre);
+  let prov = proveedores.find(p => _normalizarNombreProv(p.nombre) === nombreNorm);
+  if (prov) return prov.id;
+
+  const nuevoProv = { nombre: nombre.trim(), createdAt: new Date().toISOString() };
+  const id = await saveDoc('proveedores', nuevoProv);
+  nuevoProv.id = id;
+  proveedores.push(nuevoProv);
+
+  const cc = { proveedorId: id, nombreProveedor: nombre.trim(), saldo: 0, movimientos: [], updatedAt: new Date().toISOString() };
+  await saveDoc('cuentas_corrientes_proveedores', cc, id);
+  cuentasCorrientesProv[id] = cc;
+
+  return id;
+}
+
+async function obtenerCCProveedor(proveedorId) {
+  if (cuentasCorrientesProv[proveedorId]) return cuentasCorrientesProv[proveedorId];
+  if (!db || modoLocal) return { proveedorId, saldo: 0, movimientos: [] };
+  try {
+    const doc = await db.collection('cuentas_corrientes_proveedores').doc(proveedorId).get();
+    if (doc.exists) {
+      cuentasCorrientesProv[proveedorId] = { id: doc.id, ...doc.data() };
+      return cuentasCorrientesProv[proveedorId];
+    }
+  } catch(e) { console.error('[CC Proveedor] Error obteniendo:', e); }
+  return { proveedorId, saldo: 0, movimientos: [] };
+}
+
+// tipo: "compra" suma lo que le debemos, "pago" resta
+async function agregarMovimientoCCProveedor(proveedorId, tipo, monto, fecha, detalle) {
+  let delta = tipo === 'compra' ? monto : -monto;
+  const mov = { tipo, monto, fecha, detalle: detalle || '' };
+
+  if (db && !modoLocal) {
+    try {
+      const ref = db.collection('cuentas_corrientes_proveedores').doc(proveedorId);
+      const resultado = await db.runTransaction(async (tx) => {
+        const snap = await tx.get(ref);
+        const actual = snap.exists ? snap.data() : { proveedorId, saldo: 0, movimientos: [] };
+        const nuevoSaldo = (actual.saldo || 0) + delta;
+        const nuevosMovs = [...(actual.movimientos || []), mov];
+        const updated = { ...actual, proveedorId, saldo: nuevoSaldo, movimientos: nuevosMovs, updatedAt: new Date().toISOString() };
+        tx.set(ref, updated, { merge: true });
+        return updated;
+      });
+      cuentasCorrientesProv[proveedorId] = { ...resultado, id: proveedorId };
+      return;
+    } catch(e) { console.error('[CC Proveedor] Error en transacción:', e); }
+  }
+
+  const cc = await obtenerCCProveedor(proveedorId);
+  const nuevoSaldo = (cc.saldo || 0) + delta;
+  const updated = { ...cc, saldo: nuevoSaldo, movimientos: [...(cc.movimientos||[]), mov], updatedAt: new Date().toISOString() };
+  await saveDoc('cuentas_corrientes_proveedores', updated, proveedorId);
+  cuentasCorrientesProv[proveedorId] = { ...updated, id: proveedorId };
+}
+
+function renderProveedores() {
+  const q = (document.getElementById('prov-search')?.value || '').toLowerCase();
+  const filtrados = proveedores.filter(p => (p.nombre||'').toLowerCase().includes(q));
+  const el = document.getElementById('lista-proveedores');
+  if (!el) return;
+
+  if (!filtrados.length) {
+    el.innerHTML = '<p style="font-size:13px; color:var(--text-muted); padding:8px 0;">No hay proveedores registrados aún. Se crean automáticamente al cargar una compra.</p>';
+    return;
+  }
+
+  el.innerHTML = '<ul class="mini-list">' + filtrados.map(p => {
+    const cc = cuentasCorrientesProv[p.id];
+    const saldo = cc ? cc.saldo : 0;
+    return `<li style="cursor:pointer;" onclick="verDetalleProveedor('${p.id}')">
+      <span><strong>${p.nombre || '(sin nombre)'}</strong> <span style="font-size:11px; color:var(--text-muted); margin-left:6px;">ver detalle →</span></span>
+      <span style="color:${saldo>0?'var(--danger)':'var(--success)'}; font-weight:600;">${saldo > 0 ? 'Le debemos ' : ''}${formatPeso(Math.abs(saldo))}</span>
+    </li>`;
+  }).join('') + '</ul>';
+}
+
+async function verDetalleProveedor(proveedorId) {
+  proveedorSeleccionadoId = proveedorId;
+  const prov = proveedores.find(p => p.id === proveedorId);
+  if (!prov) return;
+
+  const cc = await obtenerCCProveedor(proveedorId);
+  const comprasProv = compras.filter(c => c.proveedorId === proveedorId ||
+    (c.proveedor && prov.nombre && c.proveedor.toLowerCase() === prov.nombre.toLowerCase()));
+  const totalCompras = comprasProv.reduce((a,c) => a + (c.total||0), 0);
+
+  document.getElementById('detalle-proveedor-nombre').textContent = '🚚 ' + (prov.nombre || '(sin nombre)');
+  document.getElementById('detalle-prov-saldo').textContent = formatPeso(cc.saldo || 0);
+  document.getElementById('detalle-prov-saldo').style.color = (cc.saldo||0) > 0 ? 'var(--danger)' : 'var(--success)';
+  document.getElementById('detalle-prov-compras-total').textContent = formatPeso(totalCompras);
+
+  const movs = (cc.movimientos || []).slice().reverse().slice(0, 20);
+  const movEl = document.getElementById('detalle-prov-movimientos');
+  if (!movs.length) {
+    movEl.innerHTML = '<p style="font-size:12px; color:var(--text-muted);">Sin movimientos en cuenta corriente.</p>';
+  } else {
+    movEl.innerHTML = '<ul class="mini-list">' + movs.map(m => {
+      const esDeuda = m.tipo === 'compra';
+      return `<li>
+        <span><span style="color:${esDeuda?'var(--danger)':'var(--success)'}; margin-right:4px;">${esDeuda?'↑':'↓'}</span>${m.detalle||m.tipo} <span style="font-size:11px; color:var(--text-muted);">${formatFechaCorta(m.fecha)}</span></span>
+        <span style="font-weight:600; color:${esDeuda?'var(--danger)':'var(--success)'};">${esDeuda?'+':'-'}${formatPeso(m.monto)}</span>
+      </li>`;
+    }).join('') + '</ul>';
+  }
+
+  const hEl = document.getElementById('detalle-prov-historial-compras');
+  if (!comprasProv.length) {
+    hEl.innerHTML = '<p style="font-size:12px; color:var(--text-muted);">Sin compras registradas.</p>';
+  } else {
+    hEl.innerHTML = '<ul class="mini-list">' + comprasProv.slice(0,10).map(c => `
+      <li>
+        <span>${formatFechaCorta(c.fecha)} · ${(c.items||[]).map(i=>`${i.qty}x ${i.nombre}`).join(', ').slice(0,50)}</span>
+        <span style="font-weight:600;">${formatPeso(c.total||0)}</span>
+      </li>`).join('') + '</ul>';
+  }
+
+  document.getElementById('panel-proveedor-detalle').style.display = 'block';
+}
+
+async function registrarPagoProveedor() {
+  if (!proveedorSeleccionadoId) { toast('Seleccioná un proveedor primero', 'error'); return; }
+  const monto   = parseFloat(document.getElementById('prov-pago-monto').value) || 0;
+  const medio   = document.getElementById('prov-pago-medio').value;
+  const detalle = document.getElementById('prov-pago-detalle').value.trim();
+  if (!monto) { toast('Ingresá el monto del pago', 'error'); return; }
+
+  const fechaInput = document.getElementById('prov-pago-fecha')?.value;
+  const fecha = fechaInput ? new Date(fechaInput + 'T12:00:00').toISOString() : new Date().toISOString();
+  const prov = proveedores.find(p => p.id === proveedorSeleccionadoId);
+
+  await agregarMovimientoCCProveedor(proveedorSeleccionadoId, 'pago', monto, fecha, detalle || `Pago a ${prov?.nombre||'proveedor'}`);
+
+  // Egreso de caja por el pago
+  const mov = { fecha, concepto: `Pago a proveedor: ${prov?.nombre||'—'}${detalle?' — '+detalle:''}`, monto, tipo:'egreso', medio };
+  const mid = await saveDoc('movimientos', mov);
+  mov.id = mid;
+  movimientos.unshift(mov);
+
+  guardarLocal();
+  document.getElementById('prov-pago-monto').value = '';
+  document.getElementById('prov-pago-detalle').value = '';
+  const pFecha = document.getElementById('prov-pago-fecha');
+  if (pFecha) pFecha.valueAsDate = new Date();
+
+  renderProveedores();
+  renderCaja();
+  await verDetalleProveedor(proveedorSeleccionadoId);
+  toast('✅ Pago a proveedor registrado', 'success');
+}
+
 
 async function inicializarCC(clienteId, nombreCliente) {
   if (!clienteId) return;
@@ -2664,29 +3883,235 @@ async function obtenerCC(clienteId) {
 
 async function agregarMovimientoCC(clienteId, tipo, monto, fecha, detalle) {
   // tipo: "venta" suma deuda, "pago" o "anulacion" resta
-  const cc = await obtenerCC(clienteId);
-
   let delta = 0;
   if (tipo === 'venta') {
     delta = monto; // sumamos la deuda
   } else if (tipo === 'pago' || tipo === 'anulacion') {
     delta = -monto; // restamos (pago o anulación de venta)
   }
-
-  const nuevoSaldo = (cc.saldo || 0) + delta;
-
   const mov = { tipo, monto, fecha, detalle: detalle || '' };
-  const movimientos = [...(cc.movimientos || []), mov];
 
+  // ✅ FIX: antes esto leía la cuenta corriente, calculaba en JS y escribía
+  //    el documento completo (lectura→cálculo→escritura NO atómico). Si dos
+  //    ventas al mismo cliente se registraban casi al mismo tiempo (dos
+  //    cajeros, dos pestañas/dispositivos), la segunda escritura podía pisar
+  //    a la primera y ese movimiento "desaparecía" del historial del cliente.
+  //    Ahora se usa una transacción de Firestore: lee, calcula y escribe de
+  //    forma atómica, así ningún movimiento se pierde por condición de carrera.
+  if (db && !modoLocal) {
+    try {
+      const ref = db.collection('cuentas_corrientes').doc(clienteId);
+      const resultado = await db.runTransaction(async (tx) => {
+        const snap = await tx.get(ref);
+        const actual = snap.exists ? snap.data() : { clienteId, saldo: 0, movimientos: [] };
+        const nuevoSaldo = (actual.saldo || 0) + delta;
+        const nuevosMovs = [...(actual.movimientos || []), mov];
+        const updated = {
+          ...actual,
+          clienteId,
+          saldo: nuevoSaldo,
+          movimientos: nuevosMovs,
+          updatedAt: new Date().toISOString()
+        };
+        tx.set(ref, updated, { merge: true });
+        return updated;
+      });
+      cuentasCorrientes[clienteId] = { ...resultado, id: clienteId };
+      return;
+    } catch(e) {
+      console.error('[CC] Error en transacción, aplicando fallback:', e);
+      // sigue abajo al fallback no transaccional (ej. modo sin conexión)
+    }
+  }
+
+  // Fallback (modo local / sin Firebase / error de transacción)
+  const cc = await obtenerCC(clienteId);
+  const nuevoSaldo = (cc.saldo || 0) + delta;
+  const movimientosCC = [...(cc.movimientos || []), mov];
   const updated = {
     ...cc,
     saldo: nuevoSaldo,
-    movimientos,
+    movimientos: movimientosCC,
     updatedAt: new Date().toISOString()
   };
-
   await saveDoc('cuentas_corrientes', updated, clienteId);
   cuentasCorrientes[clienteId] = { ...updated, id: clienteId };
+}
+
+// ✅ Fusión de clientes duplicados: junta saldo + movimientos de cuenta
+//    corriente, reasigna las ventas de la cuenta duplicada a la principal,
+//    y borra la cuenta duplicada. Pensado para corregir cuentas que se
+//    partieron en dos por una tilde/espacio distinto al cargar el nombre.
+function abrirModalFusion() {
+  if (clientes.length < 2) { toast('Necesitás al menos 2 clientes cargados para fusionar', 'error'); return; }
+  const opciones = clientes
+    .slice()
+    .sort((a,b) => (a.nombre||'').localeCompare(b.nombre||''))
+    .map(c => {
+      const saldo = cuentasCorrientes[c.id]?.saldo || 0;
+      const label = `${c.nombre||'(sin nombre)'}${saldo ? ' — debe '+formatPeso(saldo) : ''}`;
+      return `<option value="${c.id}">${label}</option>`;
+    }).join('');
+  document.getElementById('fus-principal').innerHTML  = opciones;
+  document.getElementById('fus-duplicada').innerHTML = opciones;
+  // Preseleccionar el segundo cliente en "duplicada" para que no queden iguales
+  const sel = document.getElementById('fus-duplicada');
+  if (sel.options.length > 1) sel.selectedIndex = 1;
+  abrirModal('modal-fusionar-cliente');
+}
+
+// ✅ Permite corregir la fecha (y, para pagos/ajustes manuales, el monto y
+//    detalle) de un movimiento de cuenta corriente ya cargado — pensado para
+//    arreglar pagos que quedaron con la fecha del día en que se tipearon.
+async function abrirEdicionCCMov(clienteId, idx) {
+  const cc = await obtenerCC(clienteId);
+  const m = (cc.movimientos || [])[idx];
+  if (!m) { toast('Movimiento no encontrado', 'error'); return; }
+
+  document.getElementById('ecm-cliente').value = clienteId;
+  document.getElementById('ecm-idx').value     = idx;
+  document.getElementById('ecm-fecha').value   = (m.fecha||'').slice(0,10);
+  document.getElementById('ecm-detalle').value = m.detalle || '';
+  document.getElementById('ecm-monto').value   = m.monto || 0;
+
+  const esVenta = m.tipo === 'venta';
+  document.getElementById('ecm-monto-wrap').style.display = esVenta ? 'none' : '';
+  document.getElementById('ecm-nota-venta').style.display = esVenta ? '' : 'none';
+  document.getElementById('ecm-monto').disabled = esVenta;
+
+  abrirModal('modal-editar-ccmov');
+}
+
+async function guardarEdicionCCMov() {
+  const clienteId = document.getElementById('ecm-cliente').value;
+  const idx        = parseInt(document.getElementById('ecm-idx').value, 10);
+  const fechaInp    = document.getElementById('ecm-fecha').value;
+  const detalle     = document.getElementById('ecm-detalle').value.trim();
+  const nuevoMontoInp = parseFloat(document.getElementById('ecm-monto').value);
+
+  if (!fechaInp) { toast('Elegí una fecha', 'error'); return; }
+  const fecha = new Date(fechaInp + 'T12:00:00').toISOString();
+
+  try {
+    if (db && !modoLocal) {
+      const ref = db.collection('cuentas_corrientes').doc(clienteId);
+      await db.runTransaction(async (tx) => {
+        const snap = await tx.get(ref);
+        if (!snap.exists) throw new Error('Cuenta no encontrada');
+        const actual = snap.data();
+        const movs = [...(actual.movimientos || [])];
+        const mov = movs[idx];
+        if (!mov) throw new Error('Movimiento no encontrado');
+
+        let nuevoSaldo = actual.saldo || 0;
+        if (mov.tipo !== 'venta' && !isNaN(nuevoMontoInp) && nuevoMontoInp !== mov.monto) {
+          // Recalcular saldo: sacar el efecto del monto viejo, aplicar el nuevo
+          const signo = (mov.tipo === 'pago' || mov.tipo === 'anulacion') ? -1 : 1;
+          nuevoSaldo = nuevoSaldo - (signo * mov.monto) + (signo * nuevoMontoInp);
+          mov.monto = nuevoMontoInp;
+        }
+        mov.fecha = fecha;
+        mov.detalle = detalle;
+        movs[idx] = mov;
+
+        tx.set(ref, { ...actual, saldo: nuevoSaldo, movimientos: movs, updatedAt: new Date().toISOString() }, { merge: true });
+      });
+      cuentasCorrientes[clienteId] = { id: clienteId, ...(await db.collection('cuentas_corrientes').doc(clienteId).get()).data() };
+    } else {
+      const cc = await obtenerCC(clienteId);
+      const movs = [...(cc.movimientos || [])];
+      const mov = movs[idx];
+      if (!mov) { toast('Movimiento no encontrado', 'error'); return; }
+      let nuevoSaldo = cc.saldo || 0;
+      if (mov.tipo !== 'venta' && !isNaN(nuevoMontoInp) && nuevoMontoInp !== mov.monto) {
+        const signo = (mov.tipo === 'pago' || mov.tipo === 'anulacion') ? -1 : 1;
+        nuevoSaldo = nuevoSaldo - (signo * mov.monto) + (signo * nuevoMontoInp);
+        mov.monto = nuevoMontoInp;
+      }
+      mov.fecha = fecha;
+      mov.detalle = detalle;
+      movs[idx] = mov;
+      const updated = { ...cc, saldo: nuevoSaldo, movimientos: movs, updatedAt: new Date().toISOString() };
+      await saveDoc('cuentas_corrientes', updated, clienteId);
+      cuentasCorrientes[clienteId] = { ...updated, id: clienteId };
+    }
+
+    cerrarModal('modal-editar-ccmov');
+    renderClientes();
+    if (clienteSeleccionadoId === clienteId) verDetalleCliente(clienteId);
+    toast('✅ Movimiento actualizado', 'success');
+  } catch(e) {
+    console.error('[CC edit] Error:', e);
+    toast('Error al guardar el cambio', 'error');
+  }
+}
+
+async function fusionarClientes() {
+  const principalId = document.getElementById('fus-principal').value;
+  const duplicadaId = document.getElementById('fus-duplicada').value;
+
+  if (!principalId || !duplicadaId) { toast('Elegí ambas cuentas', 'error'); return; }
+  if (principalId === duplicadaId)  { toast('Elegí dos cuentas distintas', 'error'); return; }
+
+  const cliP = clientes.find(c => c.id === principalId);
+  const cliD = clientes.find(c => c.id === duplicadaId);
+  if (!cliP || !cliD) { toast('Cliente no encontrado', 'error'); return; }
+
+  if (!confirm(`¿Fusionar "${cliD.nombre}" dentro de "${cliP.nombre}"?\n\nSe va a sumar el saldo y el historial de "${cliD.nombre}" a "${cliP.nombre}", y se va a borrar la cuenta de "${cliD.nombre}".\n\nEsta acción no se puede deshacer.`)) return;
+
+  try {
+    const ccP = await obtenerCC(principalId);
+    const ccD = await obtenerCC(duplicadaId);
+
+    const nuevoSaldo = (ccP.saldo || 0) + (ccD.saldo || 0);
+    const nuevosMovs = [
+      ...(ccP.movimientos || []),
+      ...(ccD.movimientos || []).map(m => ({ ...m, detalle: (m.detalle||'') + ` (fusionado de ${cliD.nombre})` }))
+    ].sort((a,b) => new Date(a.fecha) - new Date(b.fecha));
+
+    if (db && !modoLocal) {
+      const batch = db.batch();
+      // Actualizar cuenta corriente principal
+      batch.set(db.collection('cuentas_corrientes').doc(principalId), {
+        clienteId: principalId,
+        saldo: nuevoSaldo,
+        movimientos: nuevosMovs,
+        updatedAt: new Date().toISOString()
+      }, { merge: true });
+      // Borrar cuenta corriente duplicada
+      batch.delete(db.collection('cuentas_corrientes').doc(duplicadaId));
+      // Reasignar ventas de la cuenta duplicada a la principal
+      const ventasADuplicada = ventas.filter(v => v.clienteId === duplicadaId);
+      ventasADuplicada.forEach(v => {
+        batch.update(db.collection('ventas').doc(v.id), { clienteId: principalId, cliente: cliP.nombre });
+      });
+      // Borrar cliente duplicado
+      batch.delete(db.collection('clientes').doc(duplicadaId));
+      await batch.commit();
+
+      // Reflejar en memoria
+      ventasADuplicada.forEach(v => { v.clienteId = principalId; v.cliente = cliP.nombre; });
+    } else {
+      // Fallback modo local
+      await saveDoc('cuentas_corrientes', { clienteId: principalId, saldo: nuevoSaldo, movimientos: nuevosMovs, updatedAt: new Date().toISOString() }, principalId);
+      await deleteDoc('cuentas_corrientes', duplicadaId);
+      ventas.filter(v => v.clienteId === duplicadaId).forEach(v => { v.clienteId = principalId; v.cliente = cliP.nombre; });
+      await deleteDoc('clientes', duplicadaId);
+    }
+
+    cuentasCorrientes[principalId] = { id: principalId, clienteId: principalId, saldo: nuevoSaldo, movimientos: nuevosMovs };
+    delete cuentasCorrientes[duplicadaId];
+    clientes = clientes.filter(c => c.id !== duplicadaId);
+    guardarLocal();
+
+    cerrarModal('modal-fusionar-cliente');
+    renderClientes();
+    if (clienteSeleccionadoId === duplicadaId) verDetalleCliente(principalId);
+    toast(`✅ "${cliD.nombre}" fusionado dentro de "${cliP.nombre}"`, 'success');
+  } catch(e) {
+    console.error('[Fusión] Error:', e);
+    toast('Error al fusionar cuentas. Probá de nuevo.', 'error');
+  }
 }
 
 // Variable global para el cliente seleccionado en el panel
@@ -2694,7 +4119,10 @@ let clienteSeleccionadoId = null;
 
 function renderClientes() {
   const q = (document.getElementById('cli-search')?.value || '').toLowerCase();
-  const filtrados = clientes.filter(c => c.nombre.toLowerCase().includes(q));
+  // ✅ FIX: si un cliente quedó sin campo "nombre" (dato corrupto/incompleto),
+  //    antes esta línea tiraba un error y ocultaba TODA la lista de clientes,
+  //    dando la falsa impresión de que se habían borrado todas las cuentas.
+  const filtrados = clientes.filter(c => (c.nombre||'').toLowerCase().includes(q));
   const el = document.getElementById('lista-clientes');
   if (!el) return;
 
@@ -2709,7 +4137,7 @@ function renderClientes() {
     const saldoColor = saldo > 0 ? 'var(--danger)' : 'var(--success)';
     return `<li style="cursor:pointer;" onclick="verDetalleCliente('${c.id}')">
       <span>
-        <strong>${c.nombre}</strong>
+        <strong>${c.nombre || '(sin nombre)'}</strong>
         <span style="font-size:11px; color:var(--text-muted); margin-left:6px;">ver detalle →</span>
       </span>
       <span style="color:${saldoColor}; font-weight:600;">${saldo > 0 ? 'Debe ' : saldo < 0 ? 'A favor ' : ''}${formatPeso(Math.abs(saldo))}</span>
@@ -2730,7 +4158,7 @@ async function verDetalleCliente(clienteId) {
     (v.cliente && cli.nombre && v.cliente.toLowerCase() === cli.nombre.toLowerCase()));
   const totalCompras = ventasCli.reduce((a, v) => a + (v.total || 0), 0);
 
-  document.getElementById('detalle-cliente-nombre').textContent = '👤 ' + cli.nombre;
+  document.getElementById('detalle-cliente-nombre').textContent = '👤 ' + (cli.nombre || '(sin nombre)');
   document.getElementById('detalle-saldo').textContent = formatPeso(cc.saldo || 0);
   document.getElementById('detalle-saldo').style.color = (cc.saldo || 0) > 0 ? 'var(--danger)' : 'var(--success)';
   document.getElementById('detalle-compras-total').textContent = formatPeso(totalCompras);
@@ -2743,12 +4171,16 @@ async function verDetalleCliente(clienteId) {
   } else {
     movEl.innerHTML = '<ul class="mini-list">' + movs.map(m => {
       const esDeuda = m.tipo === 'venta';
+      const idxOriginal = (cc.movimientos || []).indexOf(m);
       return `<li>
         <span>
           <span style="color:${esDeuda?'var(--danger)':'var(--success)'}; margin-right:4px;">${esDeuda?'↑':'↓'}</span>
           ${m.detalle||m.tipo} <span style="font-size:11px; color:var(--text-muted);">${formatFechaCorta(m.fecha)}</span>
         </span>
-        <span style="font-weight:600; color:${esDeuda?'var(--danger)':'var(--success)'};">${esDeuda?'+':'-'}${formatPeso(m.monto)}</span>
+        <span style="display:flex; align-items:center; gap:8px;">
+          <span style="font-weight:600; color:${esDeuda?'var(--danger)':'var(--success)'};">${esDeuda?'+':'-'}${formatPeso(m.monto)}</span>
+          <button class="btn btn-outline btn-sm" onclick="abrirEdicionCCMov('${clienteId}', ${idxOriginal})" title="Editar fecha">✏️</button>
+        </span>
       </li>`;
     }).join('') + '</ul>';
   }
@@ -2776,7 +4208,11 @@ async function registrarPagoCliente() {
 
   if (!monto) { toast('Ingresá el monto del pago', 'error'); return; }
 
-  const fecha = new Date().toISOString();
+  // ✅ FIX: antes la fecha del pago era siempre "ahora" (new Date()), sin
+  //    poder elegir otra. Al cargar pagos atrasados, todos quedaban con la
+  //    fecha del día en que se los tipeaba.
+  const fechaInput = document.getElementById('pago-fecha')?.value;
+  const fecha = fechaInput ? new Date(fechaInput + 'T12:00:00').toISOString() : new Date().toISOString();
   const cli   = clientes.find(c => c.id === clienteSeleccionadoId);
 
   // Registrar en CC
@@ -2795,6 +4231,8 @@ async function registrarPagoCliente() {
 
   document.getElementById('pago-monto').value   = '';
   document.getElementById('pago-detalle').value = '';
+  const pFecha = document.getElementById('pago-fecha');
+  if (pFecha) pFecha.valueAsDate = new Date();
 
   toast(`✅ Pago de ${formatPeso(monto)} registrado`, 'success');
   await verDetalleCliente(clienteSeleccionadoId); // refrescar panel
