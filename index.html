@@ -1767,67 +1767,72 @@ const CATALOGO_INICIAL = [
 // bodega = marca/línea (para que "ordenar por bodega" agrupe bien,
 // ej. todos los Nicasia juntos, todos los Trumpeter juntos, etc.)
 // ══════════════════════════════════════════════════════════
+// ✅ Base de las imágenes: carpeta /img/ del repo de la web de venta
+//    (mallaviawines-main/img/). Si al probar una imagen no carga, avisale
+//    a Claude el path real y se corrige esta única línea.
+const IMG_BASE = 'https://mallaviawines.netlify.app/img/';
+
 const LISTA_AGOSTO_2026 = [
-  { nombre:'Alamos Malbec', alias:['alamos malbec'], tipo:'Tinto', bodega:'Alamos', varietal:'Malbec', codigo:'330-25', precio:6000, precioCaja:36000, stock:47 },
-  { nombre:'Angelica Zapata Cabernet Franc 2021 x 4', alias:['angelica zapata cabernet franc'], tipo:'Tinto', bodega:'Angélica Zapata', varietal:'Cabernet Franc', codigo:'2713-21', precio:22800, precioCaja:91200, stock:12 },
-  { nombre:'Angelica Zapata Cabernet Sauvignon 2020 x 4', alias:['angelica zapata cabernet sauv'], tipo:'Tinto', bodega:'Angélica Zapata', varietal:'Cabernet Sauvignon', codigo:'297-20', precio:22800, precioCaja:91200, stock:8 },
-  { nombre:'Angelica Zapata Chardonnay x 4 2023', alias:['angelica zapata chardonnay'], tipo:'Blanco', bodega:'Angélica Zapata', varietal:'Chardonnay', codigo:'2296-23', precio:22800, precioCaja:91200, stock:4 },
-  { nombre:'Angelica Zapata Malbec 2021 x 4', alias:['angelica zapata malbec'], tipo:'Tinto', bodega:'Angélica Zapata', varietal:'Malbec', codigo:'285-21', precio:24500, precioCaja:98000, stock:10 },
-  { nombre:'Angelica Zapata Merlot 2021 x 4', alias:['angelica zapata merlot'], tipo:'Tinto', bodega:'Angélica Zapata', varietal:'Merlot', codigo:'29-8021', precio:22800, precioCaja:91200, stock:8 },
-  { nombre:'Catena Zapata Birth Of Cabernet Sauv. 2021', alias:['catena zapata birth of'], tipo:'Tinto', bodega:'Catena Zapata', varietal:'Cabernet Sauvignon', codigo:'2972-21', precio:65800, precioCaja:394800, stock:6 },
-  { nombre:'Catena Zapata Malbec Argentino 2023', alias:['catena zapata malbec argentino'], tipo:'Tinto', bodega:'Catena Zapata', varietal:'Malbec', codigo:'28-9223', precio:62000, precioCaja:372000, stock:25 },
-  { nombre:'DV Catena Cabernet/Malbec', alias:['dv catena cabernet'], tipo:'Tinto', bodega:'DV Catena', varietal:'Blend', codigo:'2372-24', precio:12000, precioCaja:72000, stock:34 },
-  { nombre:'DV Catena Malbec/Malbec', alias:['dv catena malbec'], tipo:'Tinto', bodega:'DV Catena', varietal:'Malbec', codigo:'2200-24', precio:16600, precioCaja:99600, stock:24 },
-  { nombre:'El Enemigo Bonarda 2022', alias:['el enemigo bonarda'], tipo:'Tinto', bodega:'El Enemigo', varietal:'Bonarda', codigo:'485-22mi', precio:20100, precioCaja:120600, stock:6 },
-  { nombre:'El Enemigo Cabernet Franc 2022', alias:['el enemigo cf','el enemigo cabernet franc'], tipo:'Tinto', bodega:'El Enemigo', varietal:'Cabernet Franc', codigo:'49322', precio:20100, precioCaja:120600, stock:12 },
-  { nombre:'El Enemigo Malbec 2022', alias:['el enemigo malbec'], tipo:'Tinto', bodega:'El Enemigo', varietal:'Malbec', codigo:'480-22', precio:20100, precioCaja:120600, stock:0 },
-  { nombre:'Gran Enemigo Cabernet Franc 2022', alias:['gran enemigo cabernet franc'], tipo:'Tinto', bodega:'Gran Enemigo', varietal:'Cabernet Franc', codigo:'497-22', precio:45000, precioCaja:270000, stock:6 },
-  { nombre:'Gran Tomero Malbec 2023', alias:['gran tomero malbec'], tipo:'Tinto', bodega:'Gran Tomero', varietal:'Malbec', codigo:'1080', precio:15000, precioCaja:90000, stock:36 },
-  { nombre:'Gran Tomero Pinot Noir 2025', alias:['gran tomero pinot noir'], tipo:'Tinto', bodega:'Gran Tomero', varietal:'Pinot Noir', codigo:'1086', precio:15000, precioCaja:90000, stock:24 },
-  { nombre:'La Posta MB Pizzella 2024', alias:['la posta mb pizz'], tipo:'Tinto', bodega:'La Posta', varietal:'Malbec', codigo:'2019-24', precio:13000, precioCaja:78000, stock:12 },
-  { nombre:'Luca Malbec 2023', alias:['luca malbec'], tipo:'Tinto', bodega:'Luca', varietal:'Malbec', codigo:'1676-23', precio:28700, precioCaja:172200, stock:6 },
-  { nombre:'Nicasia Blanc de Blancs', alias:['nicasia blanc de blancs'], tipo:'Blanco', bodega:'Nicasia', varietal:'Blanc de Blancs', codigo:'422-24', precio:7600, precioCaja:45600, stock:17 },
-  { nombre:'Nicasia Blend Historico', alias:['nicasia blend historico'], tipo:'Tinto', bodega:'Nicasia', varietal:'Blend', codigo:'4211-25', precio:12000, precioCaja:72000, stock:27 },
-  { nombre:'Nicasia Cabernet Franc', alias:['nicasia cabernet franc'], tipo:'Tinto', bodega:'Nicasia', varietal:'Cabernet Franc', codigo:'421-24', precio:7600, precioCaja:45600, stock:30 },
-  { nombre:'Nicasia Gran Blend', alias:['nicasia gran blend'], tipo:'Tinto', bodega:'Nicasia', varietal:'Blend', codigo:'4206-24', precio:10150, precioCaja:63000, stock:24 },
-  { nombre:'Nicasia Malbec', alias:['nicasia malbec'], tipo:'Tinto', bodega:'Nicasia', varietal:'Malbec', codigo:'420-24', precio:7600, precioCaja:45600, stock:37 },
-  { nombre:'Nicolas Catena Zapata 2022', alias:['nicolas catena zapata'], tipo:'Tinto', bodega:'Catena Zapata', varietal:'Blend', codigo:'1600-22', precio:75000, precioCaja:450000, stock:6 },
-  { nombre:'Rutini Cabernet Franc-Malbec 2024', alias:['rutini cabernet franc-malbec','rutini cabernet franc malbec'], tipo:'Tinto', bodega:'Rutini', varietal:'Cabernet Franc-Malbec', codigo:'21307', precio:15000, precioCaja:90000, stock:3 },
-  { nombre:'Rutini Cabernet Sauvignon-Malbec 2023', alias:['rutini cabernet sauvignon/malbec','rutini cabernet sauvignon-malbec','rutini cabernet sauvignon malbec'], tipo:'Tinto', bodega:'Rutini', varietal:'Cabernet Sauvignon-Malbec', codigo:'21301', precio:15000, precioCaja:90000, stock:2 },
-  { nombre:'Rutini Cabernet Sauvignon-Merlot 2023', alias:['rutini cabernet sauvignon-merlot','rutini cabernet sauvignon merlot'], tipo:'Tinto', bodega:'Rutini', varietal:'Cabernet Sauvignon-Merlot', codigo:'21305', precio:15000, precioCaja:90000, stock:12 },
-  { nombre:'Rutini Cabernet Sauvignon-Syrah 2023', alias:['rutini cabernet sauvignon-syrah','rutini cabernet sauvignon syrah'], tipo:'Tinto', bodega:'Rutini', varietal:'Cabernet Sauvignon-Syrah', codigo:'21309', precio:15000, precioCaja:90000, stock:23 },
-  { nombre:'Rutini Dominio Malbec 2022', alias:['rutini dominio malbec'], tipo:'Tinto', bodega:'Rutini', varietal:'Malbec', codigo:'23902', precio:21700, precioCaja:130200, stock:8 },
-  { nombre:'Rutini Encuentro Cabernet Sauvignon', alias:['rutini encuentro cabernet sauvignon'], tipo:'Tinto', bodega:'Rutini', varietal:'Cabernet Sauvignon', codigo:'21904', precio:11800, precioCaja:70800, stock:30 },
-  { nombre:'Rutini Encuentro Chardonnay', alias:['rutini encuentro chardonnay'], tipo:'Blanco', bodega:'Rutini', varietal:'Chardonnay', codigo:'12801', precio:11800, precioCaja:70800, stock:6 },
-  { nombre:'Rutini Encuentro Malbec', alias:['rutini encuentro malbec'], tipo:'Tinto', bodega:'Rutini', varietal:'Malbec', codigo:'21902', precio:11800, precioCaja:70800, stock:12 },
-  { nombre:'Rutini Sauvignon Blanc 2025', alias:['rutini sauvignon blanc'], tipo:'Blanco', bodega:'Rutini', varietal:'Sauvignon Blanc', codigo:'10701', precio:16500, precioCaja:99000, stock:6 },
-  { nombre:'Saint Felicien Cabernet Franc', alias:['saint felicien cabernet franc'], tipo:'Tinto', bodega:'Saint Felicien', varietal:'Cabernet Franc', codigo:'2540-24', precio:9400, precioCaja:56400, stock:24 },
-  { nombre:'Saint Felicien Cabernet-Merlot', alias:['saint felicien cab-merlot','saint felicien cab merlot'], tipo:'Tinto', bodega:'Saint Felicien', varietal:'Cabernet-Merlot', codigo:'247-24', precio:9400, precioCaja:56400, stock:18 },
-  { nombre:'Saint Felicien Malbec', alias:['saint felicien malbec'], tipo:'Tinto', bodega:'Saint Felicien', varietal:'Malbec', codigo:'265-24', precio:9400, precioCaja:56400, stock:18 },
-  { nombre:'Saint Felicien Pinot Noir', alias:['saint felicien pinot noir'], tipo:'Tinto', bodega:'Saint Felicien', varietal:'Pinot Noir', codigo:'246-23', precio:9400, precioCaja:56400, stock:18 },
-  { nombre:'Saint Felicien Syrah-Malbec Rose x 4', alias:['saint felicien syrah-malbec rose','saint felicien syrah malbec rose'], tipo:'Rosado', bodega:'Saint Felicien', varietal:'Rosé Blend', codigo:'2673-25', precio:32000, precioCaja:128000, stock:10 },
-  { nombre:'San Felipe 12 Uvas', alias:['san felipe 12 uvas','sam felipe 12 uvas'], tipo:'Tinto', bodega:'San Felipe', varietal:'Blend', codigo:'20301', precio:4950, precioCaja:29700, stock:68 },
-  { nombre:'San Felipe Blanco', alias:['san felipe blanco'], tipo:'Blanco', bodega:'San Felipe', varietal:'Blanco', codigo:'101101', precio:4950, precioCaja:29700, stock:11 },
-  { nombre:'San Felipe Tinto', alias:['san felipe tinto'], tipo:'Tinto', bodega:'San Felipe', varietal:'Tinto', codigo:'20101', precio:4950, precioCaja:29700, stock:5 },
-  { nombre:'Tikal Amorio Blend de Malbec 2022', alias:['tikal amorio'], tipo:'Tinto', bodega:'Tikal', varietal:'Blend de Malbec', codigo:'1434-22', precio:28200, precioCaja:169200, stock:6 },
-  { nombre:'Tikal Patriota Malbec-Bonarda 2022', alias:['tikal patriota'], tipo:'Tinto', bodega:'Tikal', varietal:'Malbec-Bonarda', codigo:'1489-22', precio:26300, precioCaja:157800, stock:6 },
-  { nombre:'Tomero Cabernet Franc 2025', alias:['tomero cabernet franc'], tipo:'Tinto', bodega:'Tomero', varietal:'Cabernet Franc', codigo:'1064', precio:7800, precioCaja:46800, stock:18 },
-  { nombre:'Tomero Malbec 2024', alias:['tomero malbec'], tipo:'Tinto', bodega:'Tomero', varietal:'Malbec', codigo:'1004', precio:7800, precioCaja:46800, stock:82 },
-  { nombre:'Tomero Sauvignon Blanc 2025', alias:['tomero sauvignon blanc'], tipo:'Blanco', bodega:'Tomero', varietal:'Sauvignon Blanc', codigo:'1013', precio:7800, precioCaja:46800, stock:6 },
-  { nombre:'Trumpeter Cabernet Sauvignon', alias:['trumpeter cab. sauvignon','trumpeter cabernet sauvignon'], tipo:'Tinto', bodega:'Trumpeter', varietal:'Cabernet Sauvignon', codigo:'27301', precio:7990, precioCaja:47940, stock:0 },
-  { nombre:'Trumpeter Cabernet/Franc', alias:['trumpeter cabernet/franc','trumpeter cabernet franc'], tipo:'Tinto', bodega:'Trumpeter', varietal:'Cabernet Franc', codigo:'27701', precio:7990, precioCaja:47940, stock:38 },
-  { nombre:'Trumpeter Malbec', alias:['trumpeter malbec'], tipo:'Tinto', bodega:'Trumpeter', varietal:'Malbec', codigo:'27201', precio:7990, precioCaja:47940, stock:3 },
-  { nombre:'Trumpeter Malbec Syrah', alias:['trumpeter malbec syrah'], tipo:'Tinto', bodega:'Trumpeter', varietal:'Malbec-Syrah', codigo:'27501', precio:7990, precioCaja:47940, stock:10 },
-  { nombre:'Trumpeter Merlot', alias:['trumpeter merlot'], tipo:'Tinto', bodega:'Trumpeter', varietal:'Merlot', codigo:'27101', precio:7990, precioCaja:47940, stock:6 },
-  { nombre:'Trumpeter Sauvignon Blanc', alias:['trumpeter sauvignon blanc'], tipo:'Blanco', bodega:'Trumpeter', varietal:'Sauvignon Blanc', codigo:'17701', precio:7990, precioCaja:47940, stock:18 },
-  { nombre:'Trumpeter Syrah', alias:['trumpeter syrah'], tipo:'Tinto', bodega:'Trumpeter', varietal:'Syrah', codigo:'27401', precio:7990, precioCaja:47940, stock:19 },
-  { nombre:'UMC Corte de Blancas', alias:['umc corte de blancas'], tipo:'Blanco', bodega:'UMC', varietal:'Corte de Blancas', codigo:'4513', precio:5500, precioCaja:33000, stock:6 },
-  { nombre:'UMC Malbec 2024', alias:['umc malbec'], tipo:'Tinto', bodega:'UMC', varietal:'Malbec', codigo:'4501', precio:5500, precioCaja:33000, stock:60 },
-  { nombre:'Cerveza Corona x 330 Pack x 6 Botellas', alias:['cerveza corona x 330'], tipo:'Cerveza', bodega:'Corona', varietal:'Lager', codigo:'', precio:2990, precioCaja:17940, stock:30 },
-  { nombre:'Cerveza Corona 0 x 330 Pack x 4 Botellas', alias:['cerveza corona 0'], tipo:'Cerveza', bodega:'Corona', varietal:'Lager Sin Alcohol', codigo:'', precio:2525, precioCaja:10100, stock:36 },
-  { nombre:'Cerveza Heineken x 473cm3 Pack x 6', alias:['cerveza heineken'], tipo:'Cerveza', bodega:'Heineken', varietal:'Lager', codigo:'', precio:3540, precioCaja:21240, stock:114 },
-  { nombre:'Fernet Branca', alias:['fernet branca'], tipo:'Otro', bodega:'Fernet Branca', varietal:'Fernet', codigo:'', precio:26000, precioCaja:156000, stock:16 },
-  { nombre:'Bombay Sapphire', alias:['bombay'], tipo:'Otro', bodega:'Bombay', varietal:'Gin', codigo:'', precio:32000, precioCaja:0, stock:9 },
+  { nombre:'Alamos Malbec', alias:['alamos malbec'], tipo:'Tinto', bodega:'Alamos', varietal:'Malbec', codigo:'330-25', precio:6000, precioCaja:36000, stock:47, imagen:IMG_BASE+'alamos.png' },
+  { nombre:'Angelica Zapata Cabernet Franc 2021 x 4', alias:['angelica zapata cabernet franc'], tipo:'Tinto', bodega:'Angélica Zapata', varietal:'Cabernet Franc', codigo:'2713-21', precio:22800, precioCaja:91200, stock:12, imagen:IMG_BASE+'angelica_cabfranc.png' },
+  { nombre:'Angelica Zapata Cabernet Sauvignon 2020 x 4', alias:['angelica zapata cabernet sauv'], tipo:'Tinto', bodega:'Angélica Zapata', varietal:'Cabernet Sauvignon', codigo:'297-20', precio:22800, precioCaja:91200, stock:8, imagen:IMG_BASE+'angelica_cabsauv2020.png' },
+  { nombre:'Angelica Zapata Chardonnay x 4 2023', alias:['angelica zapata chardonnay'], tipo:'Blanco', bodega:'Angélica Zapata', varietal:'Chardonnay', codigo:'2296-23', precio:22800, precioCaja:91200, stock:4, imagen:IMG_BASE+'angelica_chardonnay.png' },
+  { nombre:'Angelica Zapata Malbec 2021 x 4', alias:['angelica zapata malbec'], tipo:'Tinto', bodega:'Angélica Zapata', varietal:'Malbec', codigo:'285-21', precio:24500, precioCaja:98000, stock:10, imagen:IMG_BASE+'angelica_malbec.png' },
+  { nombre:'Angelica Zapata Merlot 2021 x 4', alias:['angelica zapata merlot'], tipo:'Tinto', bodega:'Angélica Zapata', varietal:'Merlot', codigo:'29-8021', precio:22800, precioCaja:91200, stock:8, imagen:IMG_BASE+'angelica_merlot2021.png' },
+  { nombre:'Catena Zapata Birth Of Cabernet Sauv. 2021', alias:['catena zapata birth of'], tipo:'Tinto', bodega:'Catena Zapata', varietal:'Cabernet Sauvignon', codigo:'2972-21', precio:65800, precioCaja:394800, stock:6, imagen:IMG_BASE+'catenazapatabirthofcabernet.png' },
+  { nombre:'Catena Zapata Malbec Argentino 2023', alias:['catena zapata malbec argentino'], tipo:'Tinto', bodega:'Catena Zapata', varietal:'Malbec', codigo:'28-9223', precio:62000, precioCaja:372000, stock:25, imagen:IMG_BASE+'malbecargentino.jpg' },
+  { nombre:'DV Catena Cabernet/Malbec', alias:['dv catena cabernet'], tipo:'Tinto', bodega:'DV Catena', varietal:'Blend', codigo:'2372-24', precio:12000, precioCaja:72000, stock:34, imagen:IMG_BASE+'dvcatena_cabernet_malbec-removebg-preview.png' },
+  { nombre:'DV Catena Malbec/Malbec', alias:['dv catena malbec'], tipo:'Tinto', bodega:'DV Catena', varietal:'Malbec', codigo:'2200-24', precio:16600, precioCaja:99600, stock:24, imagen:IMG_BASE+'dvcatenamalbecmalbec.png' },
+  { nombre:'El Enemigo Bonarda 2022', alias:['el enemigo bonarda'], tipo:'Tinto', bodega:'El Enemigo', varietal:'Bonarda', codigo:'485-22mi', precio:20100, precioCaja:120600, stock:6, imagen:IMG_BASE+'elenemigo_bonarda.png' },
+  { nombre:'El Enemigo Cabernet Franc 2022', alias:['el enemigo cf','el enemigo cabernet franc'], tipo:'Tinto', bodega:'El Enemigo', varietal:'Cabernet Franc', codigo:'49322', precio:20100, precioCaja:120600, stock:12, imagen:IMG_BASE+'elenemigo_cabfranc.png' },
+  { nombre:'El Enemigo Malbec 2022', alias:['el enemigo malbec'], tipo:'Tinto', bodega:'El Enemigo', varietal:'Malbec', codigo:'480-22', precio:20100, precioCaja:120600, stock:0, imagen:IMG_BASE+'elenemigo.png' },
+  { nombre:'Gran Enemigo Cabernet Franc 2022', alias:['gran enemigo cabernet franc'], tipo:'Tinto', bodega:'Gran Enemigo', varietal:'Cabernet Franc', codigo:'497-22', precio:45000, precioCaja:270000, stock:6, imagen:IMG_BASE+'granenemigo.png' },
+  { nombre:'Gran Tomero Malbec 2023', alias:['gran tomero malbec'], tipo:'Tinto', bodega:'Gran Tomero', varietal:'Malbec', codigo:'1080', precio:15000, precioCaja:90000, stock:36, imagen:IMG_BASE+'gran_tomero_malbec.png' },
+  { nombre:'Gran Tomero Pinot Noir 2025', alias:['gran tomero pinot noir'], tipo:'Tinto', bodega:'Gran Tomero', varietal:'Pinot Noir', codigo:'1086', precio:15000, precioCaja:90000, stock:24, imagen:IMG_BASE+'gran_tomero_pinot_noir.png' },
+  { nombre:'La Posta MB Pizzella 2024', alias:['la posta mb pizz'], tipo:'Tinto', bodega:'La Posta', varietal:'Malbec', codigo:'2019-24', precio:13000, precioCaja:78000, stock:12, imagen:IMG_BASE+'laposta_pizzella.png' },
+  { nombre:'Luca Malbec 2023', alias:['luca malbec'], tipo:'Tinto', bodega:'Luca', varietal:'Malbec', codigo:'1676-23', precio:28700, precioCaja:172200, stock:6, imagen:IMG_BASE+'luca_oldvine_malbec.png' },
+  { nombre:'Nicasia Blanc de Blancs', alias:['nicasia blanc de blancs'], tipo:'Blanco', bodega:'Nicasia', varietal:'Blanc de Blancs', codigo:'422-24', precio:7600, precioCaja:45600, stock:17, imagen:IMG_BASE+'nicasia_blanc.png' },
+  { nombre:'Nicasia Blend Historico', alias:['nicasia blend historico'], tipo:'Tinto', bodega:'Nicasia', varietal:'Blend', codigo:'4211-25', precio:12000, precioCaja:72000, stock:27, imagen:IMG_BASE+'nicasia_blend_historico.png' },
+  { nombre:'Nicasia Cabernet Franc', alias:['nicasia cabernet franc'], tipo:'Tinto', bodega:'Nicasia', varietal:'Cabernet Franc', codigo:'421-24', precio:7600, precioCaja:45600, stock:30, imagen:IMG_BASE+'nicasia_cabfranc.png' },
+  { nombre:'Nicasia Gran Blend', alias:['nicasia gran blend'], tipo:'Tinto', bodega:'Nicasia', varietal:'Blend', codigo:'4206-24', precio:10150, precioCaja:63000, stock:24, imagen:IMG_BASE+'nicasia_grandblend.png' },
+  { nombre:'Nicasia Malbec', alias:['nicasia malbec'], tipo:'Tinto', bodega:'Nicasia', varietal:'Malbec', codigo:'420-24', precio:7600, precioCaja:45600, stock:37, imagen:IMG_BASE+'nicasia_malbec.png' },
+  { nombre:'Nicolas Catena Zapata 2022', alias:['nicolas catena zapata'], tipo:'Tinto', bodega:'Catena Zapata', varietal:'Blend', codigo:'1600-22', precio:75000, precioCaja:450000, stock:6, imagen:IMG_BASE+'nicolas_catena_zapata.png' },
+  { nombre:'Rutini Cabernet Franc-Malbec 2024', alias:['rutini cabernet franc-malbec','rutini cabernet franc malbec'], tipo:'Tinto', bodega:'Rutini', varietal:'Cabernet Franc-Malbec', codigo:'21307', precio:15000, precioCaja:90000, stock:3, imagen:'' },
+  { nombre:'Rutini Cabernet Sauvignon-Malbec 2023', alias:['rutini cabernet sauvignon/malbec','rutini cabernet sauvignon-malbec','rutini cabernet sauvignon malbec'], tipo:'Tinto', bodega:'Rutini', varietal:'Cabernet Sauvignon-Malbec', codigo:'21301', precio:15000, precioCaja:90000, stock:2, imagen:IMG_BASE+'rutini_cabernet_malbec-removebg-preview.png' },
+  { nombre:'Rutini Cabernet Sauvignon-Merlot 2023', alias:['rutini cabernet sauvignon-merlot','rutini cabernet sauvignon merlot'], tipo:'Tinto', bodega:'Rutini', varietal:'Cabernet Sauvignon-Merlot', codigo:'21305', precio:15000, precioCaja:90000, stock:12, imagen:IMG_BASE+'rutini_sauv_merlot.png' },
+  { nombre:'Rutini Cabernet Sauvignon-Syrah 2023', alias:['rutini cabernet sauvignon-syrah','rutini cabernet sauvignon syrah'], tipo:'Tinto', bodega:'Rutini', varietal:'Cabernet Sauvignon-Syrah', codigo:'21309', precio:15000, precioCaja:90000, stock:23, imagen:IMG_BASE+'rutini_sauv_syrah.png' },
+  { nombre:'Rutini Dominio Malbec 2022', alias:['rutini dominio malbec'], tipo:'Tinto', bodega:'Rutini', varietal:'Malbec', codigo:'23902', precio:21700, precioCaja:130200, stock:8, imagen:'' },
+  { nombre:'Rutini Encuentro Cabernet Sauvignon', alias:['rutini encuentro cabernet sauvignon'], tipo:'Tinto', bodega:'Rutini', varietal:'Cabernet Sauvignon', codigo:'21904', precio:11800, precioCaja:70800, stock:30, imagen:IMG_BASE+'rutini_encuentro_cabernetsauvignon-removebg-preview.png' },
+  { nombre:'Rutini Encuentro Chardonnay', alias:['rutini encuentro chardonnay'], tipo:'Blanco', bodega:'Rutini', varietal:'Chardonnay', codigo:'12801', precio:11800, precioCaja:70800, stock:6, imagen:'' },
+  { nombre:'Rutini Encuentro Malbec', alias:['rutini encuentro malbec'], tipo:'Tinto', bodega:'Rutini', varietal:'Malbec', codigo:'21902', precio:11800, precioCaja:70800, stock:12, imagen:IMG_BASE+'rutini_enc_malbec.png' },
+  { nombre:'Rutini Sauvignon Blanc 2025', alias:['rutini sauvignon blanc'], tipo:'Blanco', bodega:'Rutini', varietal:'Sauvignon Blanc', codigo:'10701', precio:16500, precioCaja:99000, stock:6, imagen:IMG_BASE+'rutini_sauvblanc.png' },
+  { nombre:'Saint Felicien Cabernet Franc', alias:['saint felicien cabernet franc'], tipo:'Tinto', bodega:'Saint Felicien', varietal:'Cabernet Franc', codigo:'2540-24', precio:9400, precioCaja:56400, stock:24, imagen:IMG_BASE+'sf_cabfranc.png' },
+  { nombre:'Saint Felicien Cabernet-Merlot', alias:['saint felicien cab-merlot','saint felicien cab merlot'], tipo:'Tinto', bodega:'Saint Felicien', varietal:'Cabernet-Merlot', codigo:'247-24', precio:9400, precioCaja:56400, stock:18, imagen:IMG_BASE+'sf_cabmerlot.png' },
+  { nombre:'Saint Felicien Malbec', alias:['saint felicien malbec'], tipo:'Tinto', bodega:'Saint Felicien', varietal:'Malbec', codigo:'265-24', precio:9400, precioCaja:56400, stock:18, imagen:IMG_BASE+'sf_malbec.png' },
+  { nombre:'Saint Felicien Pinot Noir', alias:['saint felicien pinot noir'], tipo:'Tinto', bodega:'Saint Felicien', varietal:'Pinot Noir', codigo:'246-23', precio:9400, precioCaja:56400, stock:18, imagen:IMG_BASE+'sf_pinotnoir.png' },
+  { nombre:'Saint Felicien Syrah-Malbec Rose x 4', alias:['saint felicien syrah-malbec rose','saint felicien syrah malbec rose'], tipo:'Rosado', bodega:'Saint Felicien', varietal:'Rosé Blend', codigo:'2673-25', precio:32000, precioCaja:128000, stock:10, imagen:IMG_BASE+'sf_rose.png' },
+  { nombre:'San Felipe 12 Uvas', alias:['san felipe 12 uvas','sam felipe 12 uvas'], tipo:'Tinto', bodega:'San Felipe', varietal:'Blend', codigo:'20301', precio:4950, precioCaja:29700, stock:68, imagen:IMG_BASE+'sanfelipe_12uvas.png' },
+  { nombre:'San Felipe Blanco', alias:['san felipe blanco'], tipo:'Blanco', bodega:'San Felipe', varietal:'Blanco', codigo:'101101', precio:4950, precioCaja:29700, stock:11, imagen:IMG_BASE+'sanfelipe_blanco.png' },
+  { nombre:'San Felipe Tinto', alias:['san felipe tinto'], tipo:'Tinto', bodega:'San Felipe', varietal:'Tinto', codigo:'20101', precio:4950, precioCaja:29700, stock:5, imagen:IMG_BASE+'sanfelipe_tinto.png' },
+  { nombre:'Tikal Amorio Blend de Malbec 2022', alias:['tikal amorio'], tipo:'Tinto', bodega:'Tikal', varietal:'Blend de Malbec', codigo:'1434-22', precio:28200, precioCaja:169200, stock:6, imagen:IMG_BASE+'tikal_amorio.png' },
+  { nombre:'Tikal Patriota Malbec-Bonarda 2022', alias:['tikal patriota'], tipo:'Tinto', bodega:'Tikal', varietal:'Malbec-Bonarda', codigo:'1489-22', precio:26300, precioCaja:157800, stock:6, imagen:IMG_BASE+'tikal_patriota.png' },
+  { nombre:'Tomero Cabernet Franc 2025', alias:['tomero cabernet franc'], tipo:'Tinto', bodega:'Tomero', varietal:'Cabernet Franc', codigo:'1064', precio:7800, precioCaja:46800, stock:18, imagen:IMG_BASE+'tomero_cabfranc.png' },
+  { nombre:'Tomero Malbec 2024', alias:['tomero malbec'], tipo:'Tinto', bodega:'Tomero', varietal:'Malbec', codigo:'1004', precio:7800, precioCaja:46800, stock:82, imagen:IMG_BASE+'tomero_malbec.png' },
+  { nombre:'Tomero Sauvignon Blanc 2025', alias:['tomero sauvignon blanc'], tipo:'Blanco', bodega:'Tomero', varietal:'Sauvignon Blanc', codigo:'1013', precio:7800, precioCaja:46800, stock:6, imagen:IMG_BASE+'tomero_sauvblanc.png' },
+  { nombre:'Trumpeter Cabernet Sauvignon', alias:['trumpeter cab. sauvignon','trumpeter cabernet sauvignon'], tipo:'Tinto', bodega:'Trumpeter', varietal:'Cabernet Sauvignon', codigo:'27301', precio:7990, precioCaja:47940, stock:0, imagen:IMG_BASE+'trumpeter_cabsauv.png' },
+  { nombre:'Trumpeter Cabernet/Franc', alias:['trumpeter cabernet/franc','trumpeter cabernet franc'], tipo:'Tinto', bodega:'Trumpeter', varietal:'Cabernet Franc', codigo:'27701', precio:7990, precioCaja:47940, stock:38, imagen:IMG_BASE+'trumpeter_cabfranc.png' },
+  { nombre:'Trumpeter Malbec', alias:['trumpeter malbec'], tipo:'Tinto', bodega:'Trumpeter', varietal:'Malbec', codigo:'27201', precio:7990, precioCaja:47940, stock:3, imagen:IMG_BASE+'trumpeter_malbec.png' },
+  { nombre:'Trumpeter Malbec Syrah', alias:['trumpeter malbec syrah'], tipo:'Tinto', bodega:'Trumpeter', varietal:'Malbec-Syrah', codigo:'27501', precio:7990, precioCaja:47940, stock:10, imagen:IMG_BASE+'trumpeter_malbec_syrah.png' },
+  { nombre:'Trumpeter Merlot', alias:['trumpeter merlot'], tipo:'Tinto', bodega:'Trumpeter', varietal:'Merlot', codigo:'27101', precio:7990, precioCaja:47940, stock:6, imagen:IMG_BASE+'trumpeter_merlot.png' },
+  { nombre:'Trumpeter Sauvignon Blanc', alias:['trumpeter sauvignon blanc'], tipo:'Blanco', bodega:'Trumpeter', varietal:'Sauvignon Blanc', codigo:'17701', precio:7990, precioCaja:47940, stock:18, imagen:IMG_BASE+'trumpeter_saublanc.png' },
+  { nombre:'Trumpeter Syrah', alias:['trumpeter syrah'], tipo:'Tinto', bodega:'Trumpeter', varietal:'Syrah', codigo:'27401', precio:7990, precioCaja:47940, stock:19, imagen:IMG_BASE+'trumpeter_syrah.png' },
+  { nombre:'UMC Corte de Blancas', alias:['umc corte de blancas'], tipo:'Blanco', bodega:'UMC', varietal:'Corte de Blancas', codigo:'4513', precio:5500, precioCaja:33000, stock:6, imagen:IMG_BASE+'umc_blanco.png' },
+  { nombre:'UMC Malbec 2024', alias:['umc malbec'], tipo:'Tinto', bodega:'UMC', varietal:'Malbec', codigo:'4501', precio:5500, precioCaja:33000, stock:60, imagen:IMG_BASE+'umc_malbec.png' },
+  { nombre:'Cerveza Corona x 330 Pack x 6 Botellas', alias:['cerveza corona x 330'], tipo:'Cerveza', bodega:'Corona', varietal:'Lager', codigo:'', precio:2990, precioCaja:17940, stock:30, imagen:IMG_BASE+'corona330.png' },
+  { nombre:'Cerveza Corona 0 x 330 Pack x 4 Botellas', alias:['cerveza corona 0'], tipo:'Cerveza', bodega:'Corona', varietal:'Lager Sin Alcohol', codigo:'', precio:2525, precioCaja:10100, stock:36, imagen:IMG_BASE+'coronacero.png' },
+  { nombre:'Cerveza Heineken x 473cm3 Pack x 6', alias:['cerveza heineken'], tipo:'Cerveza', bodega:'Heineken', varietal:'Lager', codigo:'', precio:3540, precioCaja:21240, stock:114, imagen:IMG_BASE+'heineken6.png' },
+  { nombre:'Fernet Branca', alias:['fernet branca'], tipo:'Otro', bodega:'Fernet Branca', varietal:'Fernet', codigo:'', precio:26000, precioCaja:156000, stock:16, imagen:IMG_BASE+'fernet_branca.png' },
+  { nombre:'Bombay Sapphire', alias:['bombay'], tipo:'Otro', bodega:'Bombay', varietal:'Gin', codigo:'', precio:32000, precioCaja:0, stock:9, imagen:IMG_BASE+'bombay.png' },
 ];
 
 function _normProd(s) {
@@ -1835,17 +1840,17 @@ function _normProd(s) {
 }
 
 async function sincronizarCatalogoAgosto2026() {
-  if (!confirm(`Esto va a:\n\n• Corregir precio, caja, bodega y código de los productos existentes que coincidan con la lista de Agosto 2026 (Rutini, Trumpeter, Nicasia, etc.)\n• Crear los productos nuevos que falten, con el stock indicado en la planilla\n• NUNCA va a tocar el stock de un producto que ya existe\n\n¿Confirmás que querés sincronizar?`)) return;
+  if (!confirm(`Esto va a:\n\n• Corregir precio, caja, bodega, código e IMAGEN de los productos existentes que coincidan con la lista de Agosto 2026 (Rutini, Trumpeter, Nicasia, etc.)\n• Crear los productos nuevos que falten, con el stock indicado en la planilla\n• NUNCA va a tocar el stock de un producto que ya existe\n\n¿Confirmás que querés sincronizar?`)) return;
 
-  const baseImg = prompt('Opcional: pegá la URL base donde subiste las imágenes (ej: https://tusitio.com/imagenes/).\nSi la dejás vacía, no se van a asignar imágenes automáticamente y las podés cargar una por una desde "Editar producto".', '');
-
-  let actualizados = 0, creados = 0;
+  let actualizados = 0, creados = 0, sinImagen = [];
   for (const item of LISTA_AGOSTO_2026) {
     const aliases = [_normProd(item.nombre), ...(item.alias||[]).map(_normProd)];
     const existente = productos.find(p => {
       const np = _normProd(p.nombre);
       return aliases.some(a => np === a || np.includes(a) || a.includes(np));
     });
+
+    if (!item.imagen) sinImagen.push(item.nombre);
 
     const dataComun = {
       tipo: item.tipo,
@@ -1855,9 +1860,12 @@ async function sincronizarCatalogoAgosto2026() {
       precio: item.precio,
       precioCaja: item.precioCaja
     };
+    // ✅ La imagen solo se pisa si la planilla trae una — así no borramos
+    //    una imagen que ya hayan cargado a mano para ese producto.
+    if (item.imagen) dataComun.imagen = item.imagen;
 
     if (existente) {
-      // ✅ Solo precio/caja/bodega/varietal/código — el stock NUNCA se toca acá.
+      // ✅ precio/caja/bodega/varietal/código/imagen — el stock NUNCA se toca acá.
       await updateDoc('productos', existente.id, dataComun);
       const idx = productos.findIndex(p => p.id === existente.id);
       if (idx >= 0) productos[idx] = { ...productos[idx], ...dataComun };
@@ -1870,7 +1878,7 @@ async function sincronizarCatalogoAgosto2026() {
         stock: item.stock || 0,
         stockMin: STOCK_MIN_DEFAULT,
         proveedorHabitual: '',
-        imagen: baseImg ? (baseImg.replace(/\/$/,'') + '/' + encodeURIComponent(item.nombre) + '.png') : ''
+        imagen: item.imagen || ''
       };
       const newId = await saveDoc('productos', nuevo);
       productos.push({ id:newId, ...nuevo });
@@ -1881,7 +1889,12 @@ async function sincronizarCatalogoAgosto2026() {
   guardarLocal();
   renderStock();
   renderVentasGrid();
-  toast(`✅ Catálogo sincronizado: ${actualizados} corregidos, ${creados} nuevos`, 'success');
+  if (sinImagen.length) {
+    console.log('[Sincronización] Sin imagen asignada:', sinImagen);
+    toast(`✅ Sincronizado: ${actualizados} corregidos, ${creados} nuevos. ⚠ ${sinImagen.length} sin imagen todavía (ver consola)`, 'success');
+  } else {
+    toast(`✅ Catálogo sincronizado: ${actualizados} corregidos, ${creados} nuevos`, 'success');
+  }
 }
 
 // ✅ Carga en memoria (sin Firebase)
