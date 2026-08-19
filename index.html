@@ -851,6 +851,46 @@
     </div>
   </div>
 
+  <!-- MODAL: editar venta -->
+  <div class="modal-overlay" id="modal-editar-venta">
+    <div class="modal" style="max-width:520px;">
+      <div class="modal-header">
+        <span>✏️ Editar venta</span>
+        <button class="close-btn" onclick="cerrarModal('modal-editar-venta')">×</button>
+      </div>
+      <div class="modal-body">
+        <input type="hidden" id="ev-id">
+        <div class="form-row">
+          <div class="form-group"><label>Fecha</label><input type="date" id="ev-fecha"></div>
+          <div class="form-group"><label>Método de pago</label>
+            <select id="ev-pago">
+              <option value="efectivo">Efectivo</option>
+              <option value="transferencia">Transferencia / Mercado Pago</option>
+              <option value="debito">Débito</option>
+              <option value="credito">Crédito</option>
+              <option value="cuenta-corriente">Cuenta corriente</option>
+            </select>
+          </div>
+        </div>
+        <div class="form-group"><label>Cliente</label><input type="text" id="ev-cliente" list="clientes-list"></div>
+        <div style="margin:10px 0;">
+          <div style="font-size:12px; font-weight:600; text-transform:uppercase; letter-spacing:0.06em; color:var(--text-muted); margin-bottom:6px;">Productos</div>
+          <div id="ev-items-list"></div>
+          <div style="display:flex; gap:6px; margin-top:8px;">
+            <select id="ev-add-prod" style="flex:1; font-size:12px;"></select>
+            <button class="btn btn-outline btn-sm" onclick="agregarItemEdicionVenta()">+ Agregar</button>
+          </div>
+        </div>
+        <div class="carrito-total"><span>Nuevo total:</span><span id="ev-total">$0</span></div>
+        <p style="font-size:11px; color:var(--text-muted); margin-top:4px;">El descuento original de la venta (si tenía) se mantiene igual.</p>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-outline" onclick="cerrarModal('modal-editar-venta')">Cancelar</button>
+        <button class="btn btn-primary" onclick="guardarEdicionVenta()">Guardar cambios</button>
+      </div>
+    </div>
+  </div>
+
   <!-- MODAL: historial de movimientos de stock de un producto -->
   <div class="modal-overlay" id="modal-historial-stock">
     <div class="modal" style="max-width:460px;">
@@ -3162,7 +3202,7 @@ function renderHistorial() {
   }
 
   document.getElementById('h-resumen').innerHTML =
-    `${filtradas.length} ventas · Total: ${formatPeso(total)} · Ganancia: ${formatPeso(totalGanancia)}${resumenProd}`;
+    `${filtradas.length} ventas · Total: ${formatPeso(total)} · Ganancia: ${formatPeso(totalGanancia)}${resumenProd}${prodId ? ' · <em style="font-size:11px;">(la tabla muestra solo la línea de este vino en cada venta)</em>' : ''}`;
 
   if (!filtradas.length) {
     tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;padding:32px; color:var(--text-muted);">No hay ventas en el período seleccionado.</td></tr>';
@@ -3171,19 +3211,29 @@ function renderHistorial() {
 
   tbody.innerHTML = filtradas.map(v => {
     const anulada = v.estado === 'anulada';
+    // ✅ Si hay filtro por producto activo, mostrar SOLO la línea de ese
+    //    vino (no los otros vinos que pudo haber tenido la misma venta),
+    //    y el total/ganancia de esa línea puntual, no de la venta entera.
+    const itemsAMostrar = prodId ? (v.items||[]).filter(i => i.prodId === prodId) : (v.items||[]);
+    const totalMostrado = prodId
+      ? itemsAMostrar.reduce((a,i) => a + (i.precio||0)*(i.qty||0), 0)
+      : (v.total||0);
+    const gananciaMostrada = prodId
+      ? itemsAMostrar.reduce((a,i) => a + ((i.precio||0)-(i.costoUnit||0))*(i.qty||0), 0)
+      : (v.ganancia||0);
     return `
     <tr ${anulada?'style="opacity:0.55;"':''}>
       <td>${formatFechaCorta(v.fecha)}</td>
-      <td>${v.cliente||'—'} ${anulada?'<span class="badge badge-out" style="margin-left:4px;">ANULADA</span>':''}</td>
-      <td style="font-size:12px; color:var(--text-muted);">${(v.items||[]).map(i=>`${i.qty}x ${i.nombre}`).join(', ')}${anulada && v.motivoAnulacion ? `<br><em>Motivo: ${v.motivoAnulacion}</em>`:''}</td>
+      <td>${v.cliente||'—'} ${anulada?'<span class="badge badge-out" style="margin-left:4px;">ANULADA</span>':''}${v.editada && !anulada?'<span class="badge badge-wine" style="margin-left:4px;" title="Editada '+formatFechaCorta(v.fechaUltimaEdicion)+'">Editada</span>':''}</td>
+      <td style="font-size:12px; color:var(--text-muted);">${itemsAMostrar.map(i=>`${i.qty}x ${i.nombre}`).join(', ')}${anulada && v.motivoAnulacion ? `<br><em>Motivo: ${v.motivoAnulacion}</em>`:''}</td>
       <td><span class="badge badge-wine">${v.pago||'—'}</span></td>
-      <td class="text-right"><strong style="${anulada?'text-decoration:line-through;':''}">${formatPeso(v.total||0)}</strong></td>
-      <td class="text-right" style="color:var(--success);">${v.ganancia ? formatPeso(v.ganancia) : '—'}</td>
+      <td class="text-right"><strong style="${anulada?'text-decoration:line-through;':''}">${formatPeso(totalMostrado)}</strong></td>
+      <td class="text-right" style="color:var(--success);">${gananciaMostrada ? formatPeso(gananciaMostrada) : '—'}</td>
       <td class="text-center" style="white-space:nowrap;">
         <button class="btn btn-outline btn-sm" onclick='mostrarComprobanteHistorial(${JSON.stringify(v).replace(/'/g,"&#39;")})'>Ver</button>
         <button class="btn btn-outline btn-sm" onclick='generarRemito(${JSON.stringify(v).replace(/'/g,"&#39;")})' style="margin-left:3px;">📄</button>
         <button class="btn btn-outline btn-sm" onclick='generarBoleta(${JSON.stringify(v).replace(/'/g,"&#39;")},"C")' style="margin-left:3px;">🧾</button>
-        ${anulada ? '' : `<button class="btn btn-danger btn-sm" onclick="anularVenta('${v.id}')" style="margin-left:3px;" title="Anular venta">✕</button>`}
+        ${anulada ? '' : `<button class="btn btn-outline btn-sm" onclick="abrirEdicionVenta('${v.id}')" style="margin-left:3px;" title="Editar venta">✏️</button><button class="btn btn-danger btn-sm" onclick="anularVenta('${v.id}')" style="margin-left:3px;" title="Anular venta">✕</button>`}
       </td>
     </tr>`;
   }).join('');
@@ -3544,6 +3594,55 @@ function toast(msg, type='') {
 // ══════════════════════════════════════════════════════════
 // ══ MÓDULO: ELIMINAR VENTAS + RESTAURAR STOCK ══
 // ══════════════════════════════════════════════════════════
+// ✅ Revierte los efectos de una venta (stock, caja, cuenta corriente) sin
+//    tocar su estado en la base — la usan tanto "anular" como "editar"
+//    (editar = revertir lo viejo + aplicar lo nuevo, con el mismo id).
+async function _revertirEfectosVenta(venta, motivoPrefix) {
+  const id = venta.id;
+  // 1. Restaurar stock de cada producto (con log de movimiento)
+  for (const item of (venta.items||[])) {
+    const prod = productos.find(p => p.id === item.prodId);
+    if (prod) {
+      const stockAnterior = prod.stock||0;
+      prod.stock = stockAnterior + item.qty;
+      await updateDoc('productos', prod.id, { stock: prod.stock });
+      await registrarMovimientoStock(prod.id, prod.nombre, 'anulacion_venta', item.qty, stockAnterior, prod.stock, `${motivoPrefix} #${id}`, id);
+    }
+  }
+
+  // 2. Revertir cuenta corriente si aplica
+  if (venta.clienteId) {
+    await agregarMovimientoCC(
+      venta.clienteId, 'anulacion', venta.total,
+      new Date().toISOString(), `${motivoPrefix} #${id}`
+    );
+  }
+
+  // 3. 💰 Ajustar caja SOLO si la venta NO era cuenta corriente
+  if (venta.pago !== 'cuenta-corriente') {
+    const movIdx = movimientos.findIndex(m => m.ventaId === id ||
+      (m.tipo === 'ingreso' && m.concepto && m.concepto.includes('Venta') && Math.abs((m.monto||0) - (venta.total||0)) < 1));
+
+    if (movIdx >= 0) {
+      const movOrig = movimientos[movIdx];
+      await deleteDoc('movimientos', movOrig.id);
+      movimientos.splice(movIdx, 1);
+    } else {
+      const contraMovimiento = {
+        fecha: new Date().toISOString(),
+        concepto: `${motivoPrefix} #${id} - ${venta.cliente||'cliente'}`,
+        monto: venta.total || 0,
+        tipo: 'egreso',
+        medio: venta.pago || 'efectivo',
+        ventaId: id
+      };
+      const mid = await saveDoc('movimientos', contraMovimiento);
+      contraMovimiento.id = mid;
+      movimientos.unshift(contraMovimiento);
+    }
+  }
+}
+
 async function anularVenta(id) {
   const venta = ventas.find(v => v.id === id);
   if (!venta) { toast('Venta no encontrada', 'error'); return; }
@@ -3553,55 +3652,9 @@ async function anularVenta(id) {
   if (!confirm(`¿Anular esta venta?\n\nCliente: ${venta.cliente||'Sin nombre'}\nTotal: ${formatPeso(venta.total||0)}\nProductos: ${itemsText}\n\n⚠ Se restaurará el stock y se ajustará la caja. La venta queda en el historial marcada como ANULADA (no se borra).`)) return;
   const motivo = prompt('Motivo de la anulación (opcional, pero recomendado):', '') || '';
 
-  // 1. Restaurar stock de cada producto (con log de movimiento)
-  for (const item of (venta.items||[])) {
-    const prod = productos.find(p => p.id === item.prodId);
-    if (prod) {
-      const stockAnterior = prod.stock||0;
-      prod.stock = stockAnterior + item.qty;
-      await updateDoc('productos', prod.id, { stock: prod.stock });
-      await registrarMovimientoStock(prod.id, prod.nombre, 'anulacion_venta', item.qty, stockAnterior, prod.stock, `Anulación venta #${id}${motivo?': '+motivo:''}`, id);
-    }
-  }
+  await _revertirEfectosVenta(venta, `Anulación venta${motivo?': '+motivo:''}`);
 
-  // 2. Revertir cuenta corriente si aplica
-  if (venta.clienteId) {
-    await agregarMovimientoCC(
-      venta.clienteId, 'anulacion', venta.total,
-      new Date().toISOString(), `Anulación venta #${id}${motivo?': '+motivo:''}`
-    );
-  }
-
-  // 3. 💰 Ajustar caja SOLO si la venta NO era cuenta corriente
-  //    Si era cuenta corriente, el dinero nunca entró a caja → no restar
-  if (venta.pago !== 'cuenta-corriente') {
-    // Buscar el movimiento de ingreso correspondiente a esta venta
-    const movIdx = movimientos.findIndex(m => m.ventaId === id || 
-      (m.tipo === 'ingreso' && m.concepto && m.concepto.includes('Venta') && Math.abs((m.monto||0) - (venta.total||0)) < 1));
-    
-    if (movIdx >= 0) {
-      // Eliminar el movimiento original de ingreso
-      const movOrig = movimientos[movIdx];
-      await deleteDoc('movimientos', movOrig.id);
-      movimientos.splice(movIdx, 1);
-    } else {
-      // No encontramos el movimiento original → crear contra-movimiento de egreso
-      const contraMovimiento = {
-        fecha: new Date().toISOString(),
-        concepto: `Anulación venta #${id} - ${venta.cliente||'cliente'}`,
-        monto: venta.total || 0,
-        tipo: 'egreso',   // ✅ saldo = saldo - venta.total
-        medio: venta.pago || 'efectivo',
-        ventaId: id
-      };
-      const mid = await saveDoc('movimientos', contraMovimiento);
-      contraMovimiento.id = mid;
-      movimientos.unshift(contraMovimiento);
-    }
-  }
-  // ⚠ Si era cuenta corriente: NO tocamos caja (venta.pago === 'cuenta-corriente')
-
-  // 4. ✅ FIX: marcar como ANULADA en vez de borrar — la venta queda para
+  // ✅ FIX: marcar como ANULADA en vez de borrar — la venta queda para
   //    siempre en el historial, auditable, con su motivo.
   const dataAnulacion = { estado: 'anulada', motivoAnulacion: motivo, fechaAnulacion: new Date().toISOString() };
   await updateDoc('ventas', id, dataAnulacion);
@@ -3609,19 +3662,146 @@ async function anularVenta(id) {
   if (idx >= 0) ventas[idx] = { ...ventas[idx], ...dataAnulacion };
   guardarLocal();
 
-  // 5. Refrescar UI
+  // Refrescar UI
   renderHistorial();
   renderStock();
   renderVentasGrid();
   renderDashboard();
   renderCaja();
-  
-  // Si hay cliente seleccionado, refrescar su panel
+
   if (clienteSeleccionadoId) {
     await verDetalleCliente(clienteSeleccionadoId);
   }
-  
+
   toast('✕ Venta anulada — stock restaurado, caja ajustada, y queda en el historial', 'success');
+}
+
+// ══════════════════════════════════════════════════════════
+// ✅ EDITAR VENTA — corregir precio, cantidad, vinos, fecha, cliente o
+// método de pago de una venta ya cargada. Internamente: revierte los
+// efectos viejos (stock/caja/CC) y aplica los nuevos, sobre la MISMA venta.
+// ══════════════════════════════════════════════════════════
+let edicionVentaItems = [];
+
+function abrirEdicionVenta(id) {
+  const v = ventas.find(x => x.id === id);
+  if (!v) { toast('Venta no encontrada', 'error'); return; }
+  if (v.estado === 'anulada') { toast('No se puede editar una venta anulada', 'error'); return; }
+
+  document.getElementById('ev-id').value = id;
+  document.getElementById('ev-fecha').value = (v.fecha||'').slice(0,10);
+  document.getElementById('ev-pago').value = v.pago || 'efectivo';
+  document.getElementById('ev-cliente').value = v.cliente || '';
+  edicionVentaItems = (v.items||[]).map(i => ({...i}));
+
+  const addSel = document.getElementById('ev-add-prod');
+  addSel.innerHTML = '<option value="">+ Agregar producto...</option>' +
+    productos.filter(p => p.activo!==false).map(p => `<option value="${p.id}">${p.nombre} — ${formatPeso(p.precio||0)}</option>`).join('');
+
+  renderEdicionVentaItems();
+  abrirModal('modal-editar-venta');
+}
+
+function renderEdicionVentaItems() {
+  const cont = document.getElementById('ev-items-list');
+  if (!edicionVentaItems.length) {
+    cont.innerHTML = '<p style="font-size:12px; color:var(--text-muted);">Sin productos — agregá al menos uno abajo.</p>';
+  } else {
+    cont.innerHTML = edicionVentaItems.map((it,i) => `
+      <div style="display:flex; align-items:center; gap:6px; padding:6px 0; border-bottom:1px solid var(--border);">
+        <span style="flex:1; font-size:13px;">${it.nombre}</span>
+        <input type="number" value="${it.qty}" min="1" style="width:50px; font-size:12px; padding:3px 4px; border:1px solid var(--border); border-radius:4px;" title="Cantidad" onchange="editarCantidadEdicionVenta(${i}, this.value)">
+        <input type="number" value="${it.precio}" min="0" style="width:85px; font-size:12px; padding:3px 4px; border:1px solid var(--border); border-radius:4px;" title="Precio unitario" onchange="editarPrecioEdicionVenta(${i}, this.value)">
+        <button class="btn btn-danger btn-sm" onclick="quitarItemEdicionVenta(${i})" title="Quitar">✕</button>
+      </div>`).join('');
+  }
+  const total = edicionVentaItems.reduce((a,i) => a + (i.precio||0)*(i.qty||0), 0);
+  document.getElementById('ev-total').textContent = formatPeso(total);
+}
+
+function editarCantidadEdicionVenta(i, v) { edicionVentaItems[i].qty = Math.max(1, parseFloat(v)||1); renderEdicionVentaItems(); }
+function editarPrecioEdicionVenta(i, v)   { edicionVentaItems[i].precio = Math.max(0, parseFloat(v)||0); renderEdicionVentaItems(); }
+function quitarItemEdicionVenta(i)        { edicionVentaItems.splice(i,1); renderEdicionVentaItems(); }
+
+function agregarItemEdicionVenta() {
+  const sel = document.getElementById('ev-add-prod');
+  const prodId = sel.value;
+  if (!prodId) return;
+  const p = productos.find(x => x.id === prodId);
+  if (!p) return;
+  const existente = edicionVentaItems.find(i => i.prodId === prodId);
+  if (existente) existente.qty += 1;
+  else edicionVentaItems.push({ prodId, nombre: p.nombre, precio: p.precio||0, qty: 1, tipoVenta: 'botella', costoUnit: p.costo||0 });
+  sel.value = '';
+  renderEdicionVentaItems();
+}
+
+async function guardarEdicionVenta() {
+  const id = document.getElementById('ev-id').value;
+  const venta = ventas.find(v => v.id === id);
+  if (!venta) { toast('Venta no encontrada', 'error'); return; }
+  if (!edicionVentaItems.length) { toast('La venta necesita al menos un producto', 'error'); return; }
+  const fechaInp = document.getElementById('ev-fecha').value;
+  if (!fechaInp) { toast('Elegí una fecha', 'error'); return; }
+  const pago = document.getElementById('ev-pago').value;
+  const clienteNombre = document.getElementById('ev-cliente').value.trim();
+
+  if (!confirm('¿Guardar los cambios de esta venta?\n\nSe va a ajustar el stock y la caja para reflejar la corrección.')) return;
+
+  // 1. Revertir los efectos viejos de esta venta (stock, caja, CC)
+  await _revertirEfectosVenta(venta, 'Edición de venta');
+
+  // 2. Cliente (puede haber cambiado el nombre)
+  let clienteId = null;
+  if (clienteNombre) clienteId = await buscarOCrearCliente(clienteNombre);
+
+  // 3. Aplicar los nuevos efectos de stock
+  for (const item of edicionVentaItems) {
+    const prod = productos.find(p => p.id === item.prodId);
+    if (prod) {
+      const stockAnterior = prod.stock||0;
+      prod.stock = Math.max(0, stockAnterior - item.qty);
+      await updateDoc('productos', prod.id, { stock: prod.stock });
+      await registrarMovimientoStock(prod.id, prod.nombre, 'venta', item.qty, stockAnterior, prod.stock, `Edición de venta #${id}`, id);
+    }
+  }
+
+  const subtotal   = edicionVentaItems.reduce((a,i) => a + (i.precio||0)*(i.qty||0), 0);
+  const descuento  = venta.descuento || 0; // el descuento original no se toca en esta pantalla
+  const total      = Math.max(0, subtotal - descuento);
+  const ganancia   = edicionVentaItems.reduce((a,i) => a + ((i.precio||0)-(i.costoUnit||0))*(i.qty||0), 0) - descuento;
+  const fecha      = new Date(fechaInp + 'T12:00:00').toISOString();
+
+  // 4. Aplicar los nuevos efectos de caja/CC
+  if (pago === 'cuenta-corriente' && clienteId) {
+    await agregarMovimientoCC(clienteId, 'venta', total, fecha, `Venta editada #${id}`);
+  } else if (pago !== 'cuenta-corriente' && total > 0) {
+    const mov = { fecha, concepto: `Venta #${id} - ${clienteNombre||'Sin nombre'} (editada)`, monto: total, tipo: 'ingreso', medio: pago, ventaId: id };
+    const mid = await saveDoc('movimientos', mov);
+    mov.id = mid;
+    movimientos.unshift(mov);
+  }
+
+  // 5. Actualizar el documento de venta (mismo id — queda auditado como "editada")
+  const dataActualizada = {
+    fecha, cliente: clienteNombre, clienteId: clienteId||null, pago,
+    items: edicionVentaItems, subtotal, descuento, total, ganancia,
+    editada: true, fechaUltimaEdicion: new Date().toISOString()
+  };
+  await updateDoc('ventas', id, dataActualizada);
+  const idx = ventas.findIndex(v => v.id === id);
+  if (idx >= 0) ventas[idx] = { ...ventas[idx], ...dataActualizada };
+  guardarLocal();
+
+  cerrarModal('modal-editar-venta');
+  renderHistorial();
+  renderStock();
+  renderVentasGrid();
+  renderDashboard();
+  renderCaja();
+  if (clienteSeleccionadoId) await verDetalleCliente(clienteSeleccionadoId);
+
+  toast('✅ Venta editada — stock y caja actualizados', 'success');
 }
 
 // ══════════════════════════════════════════════════════════
