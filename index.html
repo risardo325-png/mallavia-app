@@ -569,7 +569,8 @@
       <button class="btn btn-primary" onclick="abrirModalProducto()">+ Agregar producto</button>
       <button class="btn btn-outline" onclick="exportarStockCSV()">⬇ Exportar CSV</button>
       <button class="btn btn-outline" onclick="document.getElementById('excel-import').click()">📥 Importar Excel</button>
-      <button class="btn btn-outline" onclick="sincronizarCatalogoAgosto2026()" title="Corrige precios de Rutini y agrega los vinos nuevos de la lista de Agosto 2026">🔄 Sincronizar lista Agosto 2026</button>
+      <button class="btn btn-outline" onclick="sincronizarCatalogoAgosto2026()" title="Corrige precios, código y bodega según la última planilla de Agosto 2026, y agrega los vinos nuevos que falten">🔄 Sincronizar lista Agosto 2026</button>
+      <button class="btn btn-outline" onclick="auditarStock()" title="Compara el stock actual de cada producto contra lo que indica su historial de movimientos, para encontrar diferencias sin revisar compra por compra">🔍 Auditar stock</button>
       <input type="file" id="excel-import" accept=".xlsx,.xls" style="display:none" onchange="importarExcel(this)">
     </div>
     <div id="stock-alerts"></div>
@@ -628,7 +629,7 @@
         <div class="form-row">
           <div class="form-group"><label>Total de la factura ($)</label><input type="number" id="c-total" placeholder="0"></div>
           <div class="form-group">
-            <label>Forma de pago</label>
+            <label>Forma de pago (informativo)</label>
             <select id="c-pago">
               <option value="efectivo">Efectivo</option>
               <option value="transferencia">Transferencia</option>
@@ -636,6 +637,7 @@
             </select>
           </div>
         </div>
+        <div style="font-size:12px; color:var(--text-muted); margin:-4px 0 8px;">💡 Cargar la compra genera deuda con el proveedor y <strong>no</strong> afecta la caja general. Para registrar un pago real, andá a Proveedores → seleccioná el proveedor → "Registrar pago".</div>
         <div class="form-group"><label>Notas (opcional)</label><textarea id="c-notas" rows="2" placeholder="Observaciones..."></textarea></div>
         <button class="btn btn-gold btn-lg" style="width:100%; justify-content:center;" onclick="registrarCompra()">✅ Registrar compra y actualizar stock</button>
       </div>
@@ -714,6 +716,14 @@
         <div class="stat-label">Transferencias</div>
         <div class="stat-value" id="caja-digital">$0</div>
       </div>
+    </div>
+
+    <div class="card" style="margin-bottom:20px; background:var(--cream-dark);">
+      <div class="card-title" style="justify-content:space-between;">
+        <span>🔧 Sacar compras viejas de la caja</span>
+        <button class="btn btn-outline btn-sm" onclick="migrarComprasFueraDeCaja()">Revisar y migrar</button>
+      </div>
+      <p style="font-size:12px; color:var(--text-muted); margin:0;">Antes, cargar una boleta en efectivo/transferencia generaba un egreso automático acá en Caja. Ahora eso no pasa más — pero las compras que ya cargaste antes de este cambio pueden seguir apareciendo como egreso. Este botón busca esos egresos, los saca de la caja general y se asegura de que la deuda quede reflejada en la cuenta corriente del proveedor correspondiente. Antes de tocar nada te muestra cuántos encontró y pide confirmación.</p>
     </div>
 
     <div class="card" style="margin-bottom:20px;">
@@ -903,6 +913,22 @@
       </div>
       <div class="modal-footer">
         <button class="btn btn-outline" onclick="cerrarModal('modal-historial-stock')">Cerrar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: auditoría de stock (compara stock actual vs. historial de movimientos) -->
+  <div class="modal-overlay" id="modal-auditoria-stock">
+    <div class="modal" style="max-width:640px;">
+      <div class="modal-header">
+        <span>🔍 Auditoría de stock</span>
+        <button class="close-btn" onclick="cerrarModal('modal-auditoria-stock')">×</button>
+      </div>
+      <div class="modal-body">
+        <div id="auditoria-stock-resultado"></div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-outline" onclick="cerrarModal('modal-auditoria-stock')">Cerrar</button>
       </div>
     </div>
   </div>
@@ -1098,10 +1124,11 @@
         <div class="form-group"><label>Precio Compra ($)</label><input type="number" id="prod-costo" placeholder="0"></div>
       </div>
       <div class="form-row-3">
-        <div class="form-group"><label>Stock actual (u.) *</label><input type="number" id="prod-stock" placeholder="0" min="0"></div>
+        <div class="form-group"><label id="prod-stock-label">Stock actual (u.) *</label><input type="number" id="prod-stock" placeholder="0" min="0"></div>
         <div class="form-group"><label>Stock mínimo</label><input type="number" id="prod-stock-min" placeholder="3" min="0"></div>
         <div class="form-group"><label>Proveedor habitual</label><input type="text" id="prod-proveedor" placeholder="Ej: La Rural"></div>
       </div>
+      <p id="prod-stock-aviso" style="display:none; font-size:12px; color:var(--text-muted); margin-top:-6px;">💡 Para cambiar el stock de un producto ya existente, usá "⚖ Ajustar stock" desde la lista (pide un motivo y queda en el historial). Acá no se puede modificar para evitar que un cambio de precio pise el stock por error.</p>
     </div>
     <div class="modal-footer">
       <button class="btn btn-outline" onclick="cerrarModal('modal-producto')">Cancelar</button>
@@ -1723,6 +1750,91 @@ function verHistorialStockProducto(prodId, nombre) {
 }
 
 // ══════════════════════════════════════════════════════════
+// ✅ AUDITORÍA DE STOCK
+// Para cada producto, suma todos sus movimientos registrados
+// (compras, ventas, ajustes, anulaciones) en orden y compara el
+// resultado contra el stock actual guardado. Si no coinciden, o si
+// hay un "salto" entre dos movimientos consecutivos (el stock final
+// de uno no coincide con el stock inicial del siguiente), es señal
+// de que el stock se tocó por fuera del historial en algún momento
+// (por ejemplo, una edición vieja de producto o una importación de
+// Excel que pisó el número — ver FIX en guardarProducto/importarExcel).
+// No corrige nada solo: muestra dónde mirar.
+// ══════════════════════════════════════════════════════════
+function auditarStock() {
+  const resultados = [];
+
+  for (const p of productos) {
+    const movs = stockMovimientos
+      .filter(m => m.prodId === p.id)
+      .slice()
+      .sort((a, b) => new Date(a.fecha) - new Date(b.fecha));
+
+    if (!movs.length) {
+      resultados.push({ producto: p, sinHistorial: true, gaps: 0, stockEsperado: null, diferencia: null });
+      continue;
+    }
+
+    let gaps = 0;
+    for (let i = 1; i < movs.length; i++) {
+      if (Math.abs((movs[i].stockAnterior || 0) - (movs[i - 1].stockPosterior || 0)) > 0.001) gaps++;
+    }
+
+    const stockEsperado = movs[movs.length - 1].stockPosterior || 0;
+    const diferencia = (p.stock || 0) - stockEsperado;
+
+    resultados.push({ producto: p, sinHistorial: false, gaps, stockEsperado, diferencia });
+  }
+
+  resultados.sort((a, b) => {
+    const da = a.diferencia === null ? 0 : Math.abs(a.diferencia);
+    const db = b.diferencia === null ? 0 : Math.abs(b.diferencia);
+    if (db !== da) return db - da;
+    return (b.gaps || 0) - (a.gaps || 0);
+  });
+
+  const conProblema  = resultados.filter(r => (r.diferencia !== null && Math.abs(r.diferencia) > 0.001) || r.gaps > 0);
+  const sinHistorial = resultados.filter(r => r.sinHistorial);
+
+  const cont = document.getElementById('auditoria-stock-resultado');
+  if (!cont) return;
+
+  if (!conProblema.length) {
+    cont.innerHTML = `<p style="color:var(--success); font-weight:600;">✅ No se encontraron diferencias entre el stock actual y lo que indica el historial de movimientos.</p>` +
+      (sinHistorial.length ? `<p style="font-size:12px; color:var(--text-muted); margin-top:8px;">${sinHistorial.length} producto(s) no tienen historial de movimientos (por ejemplo si el stock se cargó desde el catálogo antes de que existiera este registro) — esos no se pueden auditar automáticamente.</p>` : '');
+  } else {
+    cont.innerHTML = `
+      <p style="font-size:12px; color:var(--text-muted); margin-bottom:10px;">
+        Se compara el stock actual de cada producto contra el que resulta de sumar todos sus movimientos registrados. "Saltos sin registrar" son puntos donde el stock cambió sin quedar en el historial — casi siempre por una edición de producto o una importación de Excel vieja que pisó el número (ya corregido para que no vuelva a pasar).
+      </p>
+      <table style="width:100%; font-size:12px; border-collapse:collapse;">
+        <thead><tr style="text-align:left; border-bottom:1px solid var(--border);">
+          <th style="padding:4px;">Producto</th>
+          <th style="padding:4px; text-align:right;">Stock actual</th>
+          <th style="padding:4px; text-align:right;">Según historial</th>
+          <th style="padding:4px; text-align:right;">Diferencia</th>
+          <th style="padding:4px; text-align:center;">Saltos</th>
+        </tr></thead>
+        <tbody>
+          ${conProblema.map(r => `
+            <tr style="border-bottom:1px solid var(--border);">
+              <td style="padding:4px; cursor:pointer;" onclick="cerrarModal('modal-auditoria-stock'); verHistorialStockProducto('${r.producto.id}','${(r.producto.nombre||'').replace(/'/g,"\\'")}')" title="Ver historial de este producto">${r.producto.nombre}</td>
+              <td style="padding:4px; text-align:right;">${r.producto.stock}</td>
+              <td style="padding:4px; text-align:right;">${r.stockEsperado}</td>
+              <td style="padding:4px; text-align:right; font-weight:600; color:${Math.abs(r.diferencia) > 0.001 ? 'var(--danger)' : 'inherit'};">${r.diferencia > 0 ? '+' : ''}${r.diferencia}</td>
+              <td style="padding:4px; text-align:center;">${r.gaps || '—'}</td>
+            </tr>`).join('')}
+        </tbody>
+      </table>
+      <p style="font-size:12px; color:var(--text-muted); margin-top:10px;">${conProblema.length} producto(s) con diferencias. Tocá el nombre de un producto para ver su historial detallado y ubicar exactamente dónde se cortó.</p>
+      ${sinHistorial.length ? `<p style="font-size:11px; color:var(--text-muted); margin-top:6px;">Además, ${sinHistorial.length} producto(s) no tienen historial y no se pudieron auditar.</p>` : ''}
+    `;
+  }
+
+  abrirModal('modal-auditoria-stock');
+}
+
+// ══════════════════════════════════════════════════════════
 // ✅ FIX #6: CATÁLOGO — precios exactos del Excel, sin duplicados
 // ══════════════════════════════════════════════════════════
 const CATALOGO_INICIAL = [
@@ -1783,12 +1895,12 @@ const LISTA_AGOSTO_2026 = [
   { nombre:'Catena Zapata Malbec Argentino 2023', alias:['catena zapata malbec argentino'], tipo:'Tinto', bodega:'Catena Zapata', varietal:'Malbec', codigo:'28-9223', precio:62000, precioCaja:372000, stock:25, imagen:IMG_BASE+'malbecargentino.jpg' },
   { nombre:'DV Catena Cabernet/Malbec', alias:['dv catena cabernet'], tipo:'Tinto', bodega:'DV Catena', varietal:'Blend', codigo:'2372-24', precio:12000, precioCaja:72000, stock:34, imagen:IMG_BASE+'dvcatena_cabernet_malbec-removebg-preview.png' },
   { nombre:'DV Catena Malbec/Malbec', alias:['dv catena malbec'], tipo:'Tinto', bodega:'DV Catena', varietal:'Malbec', codigo:'2200-24', precio:16600, precioCaja:99600, stock:24, imagen:IMG_BASE+'dvcatenamalbecmalbec.png' },
-  { nombre:'El Enemigo Bonarda 2022', alias:['el enemigo bonarda'], tipo:'Tinto', bodega:'El Enemigo', varietal:'Bonarda', codigo:'485-22mi', precio:20100, precioCaja:120600, stock:6, imagen:IMG_BASE+'elenemigo_bonarda.png' },
-  { nombre:'El Enemigo Cabernet Franc 2022', alias:['el enemigo cf','el enemigo cabernet franc'], tipo:'Tinto', bodega:'El Enemigo', varietal:'Cabernet Franc', codigo:'49322', precio:20100, precioCaja:120600, stock:12, imagen:IMG_BASE+'elenemigo_cabfranc.png' },
-  { nombre:'El Enemigo Malbec 2022', alias:['el enemigo malbec'], tipo:'Tinto', bodega:'El Enemigo', varietal:'Malbec', codigo:'480-22', precio:20100, precioCaja:120600, stock:0, imagen:IMG_BASE+'elenemigo.png' },
-  { nombre:'Gran Enemigo Cabernet Franc 2022', alias:['gran enemigo cabernet franc'], tipo:'Tinto', bodega:'Gran Enemigo', varietal:'Cabernet Franc', codigo:'497-22', precio:45000, precioCaja:270000, stock:6, imagen:IMG_BASE+'granenemigo.png' },
-  { nombre:'Gran Tomero Malbec 2023', alias:['gran tomero malbec'], tipo:'Tinto', bodega:'Gran Tomero', varietal:'Malbec', codigo:'1080', precio:15000, precioCaja:90000, stock:36, imagen:IMG_BASE+'gran_tomero_malbec.png' },
-  { nombre:'Gran Tomero Pinot Noir 2025', alias:['gran tomero pinot noir'], tipo:'Tinto', bodega:'Gran Tomero', varietal:'Pinot Noir', codigo:'1086', precio:15000, precioCaja:90000, stock:24, imagen:IMG_BASE+'gran_tomero_pinot_noir.png' },
+  { nombre:'El Enemigo Bonarda 2022', alias:['el enemigo bonarda'], tipo:'Tinto', bodega:'El Enemigo (Aleanna)', varietal:'Bonarda', codigo:'485-22mi', precio:20100, precioCaja:120600, stock:6, imagen:IMG_BASE+'elenemigo_bonarda.png' },
+  { nombre:'El Enemigo Cabernet Franc 2022', alias:['el enemigo cf','el enemigo cabernet franc'], tipo:'Tinto', bodega:'El Enemigo (Aleanna)', varietal:'Cabernet Franc', codigo:'49322', precio:20100, precioCaja:120600, stock:12, imagen:IMG_BASE+'elenemigo_cabfranc.png' },
+  { nombre:'El Enemigo Malbec 2022', alias:['el enemigo malbec'], tipo:'Tinto', bodega:'El Enemigo (Aleanna)', varietal:'Malbec', codigo:'480-22', precio:20100, precioCaja:120600, stock:0, imagen:IMG_BASE+'elenemigo.png' },
+  { nombre:'Gran Enemigo Cabernet Franc 2022', alias:['gran enemigo cabernet franc'], tipo:'Tinto', bodega:'El Enemigo (Aleanna)', varietal:'Cabernet Franc', codigo:'497-22', precio:45000, precioCaja:270000, stock:6, imagen:IMG_BASE+'granenemigo.png' },
+  { nombre:'Gran Tomero Malbec 2023', alias:['gran tomero malbec'], tipo:'Tinto', bodega:'Tomero (Vistalba)', varietal:'Malbec', codigo:'1080', precio:15000, precioCaja:90000, stock:36, imagen:IMG_BASE+'gran_tomero_malbec.png' },
+  { nombre:'Gran Tomero Pinot Noir 2025', alias:['gran tomero pinot noir'], tipo:'Tinto', bodega:'Tomero (Vistalba)', varietal:'Pinot Noir', codigo:'1086', precio:15000, precioCaja:90000, stock:24, imagen:IMG_BASE+'gran_tomero_pinot_noir.png' },
   { nombre:'La Posta MB Pizzella 2024', alias:['la posta mb pizz'], tipo:'Tinto', bodega:'La Posta', varietal:'Malbec', codigo:'2019-24', precio:13000, precioCaja:78000, stock:12, imagen:IMG_BASE+'laposta_pizzella.png' },
   { nombre:'Luca Malbec 2023', alias:['luca malbec'], tipo:'Tinto', bodega:'Luca', varietal:'Malbec', codigo:'1676-23', precio:28700, precioCaja:172200, stock:6, imagen:IMG_BASE+'luca_oldvine_malbec.png' },
   { nombre:'Nicasia Blanc de Blancs', alias:['nicasia blanc de blancs'], tipo:'Blanco', bodega:'Nicasia', varietal:'Blanc de Blancs', codigo:'422-24', precio:7600, precioCaja:45600, stock:17, imagen:IMG_BASE+'nicasia_blanc.png' },
@@ -1816,13 +1928,13 @@ const LISTA_AGOSTO_2026 = [
   { nombre:'San Felipe Tinto', alias:['san felipe tinto'], tipo:'Tinto', bodega:'San Felipe', varietal:'Tinto', codigo:'20101', precio:4950, precioCaja:29700, stock:5, imagen:IMG_BASE+'sanfelipe_tinto.png' },
   { nombre:'Tikal Amorio Blend de Malbec 2022', alias:['tikal amorio'], tipo:'Tinto', bodega:'Tikal', varietal:'Blend de Malbec', codigo:'1434-22', precio:28200, precioCaja:169200, stock:6, imagen:IMG_BASE+'tikal_amorio.png' },
   { nombre:'Tikal Patriota Malbec-Bonarda 2022', alias:['tikal patriota'], tipo:'Tinto', bodega:'Tikal', varietal:'Malbec-Bonarda', codigo:'1489-22', precio:26300, precioCaja:157800, stock:6, imagen:IMG_BASE+'tikal_patriota.png' },
-  { nombre:'Tomero Cabernet Franc 2025', alias:['tomero cabernet franc'], tipo:'Tinto', bodega:'Tomero', varietal:'Cabernet Franc', codigo:'1064', precio:7800, precioCaja:46800, stock:18, imagen:IMG_BASE+'tomero_cabfranc.png' },
-  { nombre:'Tomero Malbec 2024', alias:['tomero malbec'], tipo:'Tinto', bodega:'Tomero', varietal:'Malbec', codigo:'1004', precio:7800, precioCaja:46800, stock:82, imagen:IMG_BASE+'tomero_malbec.png' },
-  { nombre:'Tomero Sauvignon Blanc 2025', alias:['tomero sauvignon blanc'], tipo:'Blanco', bodega:'Tomero', varietal:'Sauvignon Blanc', codigo:'1013', precio:7800, precioCaja:46800, stock:6, imagen:IMG_BASE+'tomero_sauvblanc.png' },
+  { nombre:'Tomero Cabernet Franc 2025', alias:['tomero cabernet franc'], tipo:'Tinto', bodega:'Tomero (Vistalba)', varietal:'Cabernet Franc', codigo:'1064', precio:9400, precioCaja:56400, stock:18, imagen:IMG_BASE+'tomero_cabfranc.png' },
+  { nombre:'Tomero Malbec 2024', alias:['tomero malbec'], tipo:'Tinto', bodega:'Tomero (Vistalba)', varietal:'Malbec', codigo:'1004', precio:9400, precioCaja:56400, stock:82, imagen:IMG_BASE+'tomero_malbec.png' },
+  { nombre:'Tomero Sauvignon Blanc 2025', alias:['tomero sauvignon blanc'], tipo:'Blanco', bodega:'Tomero (Vistalba)', varietal:'Sauvignon Blanc', codigo:'1013', precio:7800, precioCaja:46800, stock:6, imagen:IMG_BASE+'tomero_sauvblanc.png' },
   { nombre:'Trumpeter Cabernet Sauvignon', alias:['trumpeter cab. sauvignon','trumpeter cabernet sauvignon'], tipo:'Tinto', bodega:'Trumpeter', varietal:'Cabernet Sauvignon', codigo:'27301', precio:7990, precioCaja:47940, stock:0, imagen:IMG_BASE+'trumpeter_cabsauv.png' },
   { nombre:'Trumpeter Cabernet/Franc', alias:['trumpeter cabernet/franc','trumpeter cabernet franc'], tipo:'Tinto', bodega:'Trumpeter', varietal:'Cabernet Franc', codigo:'27701', precio:7990, precioCaja:47940, stock:38, imagen:IMG_BASE+'trumpeter_cabfranc.png' },
   { nombre:'Trumpeter Malbec', alias:['trumpeter malbec'], tipo:'Tinto', bodega:'Trumpeter', varietal:'Malbec', codigo:'27201', precio:7990, precioCaja:47940, stock:3, imagen:IMG_BASE+'trumpeter_malbec.png' },
-  { nombre:'Trumpeter Malbec Syrah', alias:['trumpeter malbec syrah'], tipo:'Tinto', bodega:'Trumpeter', varietal:'Malbec-Syrah', codigo:'27501', precio:7990, precioCaja:47940, stock:10, imagen:IMG_BASE+'trumpeter_malbec_syrah.png' },
+  { nombre:'Trumpeter Malbec Syrah', alias:['trumpeter malbec syrah'], tipo:'Tinto', bodega:'Trumpeter', varietal:'Malbec-Syrah', codigo:'27501', precio:0, precioCaja:0, stock:10, imagen:IMG_BASE+'trumpeter_malbec_syrah.png' },
   { nombre:'Trumpeter Merlot', alias:['trumpeter merlot'], tipo:'Tinto', bodega:'Trumpeter', varietal:'Merlot', codigo:'27101', precio:7990, precioCaja:47940, stock:6, imagen:IMG_BASE+'trumpeter_merlot.png' },
   { nombre:'Trumpeter Sauvignon Blanc', alias:['trumpeter sauvignon blanc'], tipo:'Blanco', bodega:'Trumpeter', varietal:'Sauvignon Blanc', codigo:'17701', precio:7990, precioCaja:47940, stock:18, imagen:IMG_BASE+'trumpeter_saublanc.png' },
   { nombre:'Trumpeter Syrah', alias:['trumpeter syrah'], tipo:'Tinto', bodega:'Trumpeter', varietal:'Syrah', codigo:'27401', precio:7990, precioCaja:47940, stock:19, imagen:IMG_BASE+'trumpeter_syrah.png' },
@@ -1830,7 +1942,7 @@ const LISTA_AGOSTO_2026 = [
   { nombre:'UMC Malbec 2024', alias:['umc malbec'], tipo:'Tinto', bodega:'UMC', varietal:'Malbec', codigo:'4501', precio:5500, precioCaja:33000, stock:60, imagen:IMG_BASE+'umc_malbec.png' },
   { nombre:'Cerveza Corona x 330 Pack x 6 Botellas', alias:['cerveza corona x 330'], tipo:'Cerveza', bodega:'Corona', varietal:'Lager', codigo:'', precio:2990, precioCaja:17940, stock:30, imagen:IMG_BASE+'corona330.png' },
   { nombre:'Cerveza Corona 0 x 330 Pack x 4 Botellas', alias:['cerveza corona 0'], tipo:'Cerveza', bodega:'Corona', varietal:'Lager Sin Alcohol', codigo:'', precio:2525, precioCaja:10100, stock:36, imagen:IMG_BASE+'coronacero.png' },
-  { nombre:'Cerveza Heineken x 473cm3 Pack x 6', alias:['cerveza heineken'], tipo:'Cerveza', bodega:'Heineken', varietal:'Lager', codigo:'', precio:3540, precioCaja:21240, stock:114, imagen:IMG_BASE+'heineken6.png' },
+  { nombre:'Cerveza Heineken x 473cm3 Pack x 6', alias:['cerveza heineken'], tipo:'Cerveza', bodega:'Heineken', varietal:'Lager', codigo:'', precio:0, precioCaja:0, stock:114, imagen:IMG_BASE+'heineken6.png' },
   { nombre:'Fernet Branca', alias:['fernet branca'], tipo:'Otro', bodega:'Fernet Branca', varietal:'Fernet', codigo:'', precio:26000, precioCaja:156000, stock:16, imagen:IMG_BASE+'fernet_branca.png' },
   { nombre:'Bombay Sapphire', alias:['bombay'], tipo:'Otro', bodega:'Bombay', varietal:'Gin', codigo:'', precio:32000, precioCaja:0, stock:9, imagen:IMG_BASE+'bombay.png' },
 ];
@@ -2660,6 +2772,10 @@ function abrirModalProducto() {
   document.getElementById('prod-stock-min').value = STOCK_MIN_DEFAULT;
   document.getElementById('prod-proveedor').value = '';
   document.getElementById('modal-prod-title').textContent = 'Nuevo Producto';
+  // ✅ Producto nuevo: el stock se puede cargar libremente (todavía no hay historial que proteger)
+  document.getElementById('prod-stock').disabled = false;
+  document.getElementById('prod-stock-label').textContent = 'Stock inicial (u.) *';
+  document.getElementById('prod-stock-aviso').style.display = 'none';
   abrirModal('modal-producto');
 }
 
@@ -2680,6 +2796,15 @@ function editarProducto(id) {
   document.getElementById('prod-stock-min').value = p.stockMin||STOCK_MIN_DEFAULT;
   document.getElementById('prod-proveedor').value = p.proveedorHabitual||'';
   document.getElementById('modal-prod-title').textContent = 'Editar Producto';
+  // ✅ FIX: producto existente — el stock NO se edita desde acá. Antes este
+  //    campo pisaba el stock real en silencio (sin motivo, sin quedar en el
+  //    historial), y si el número en pantalla estaba desactualizado porque
+  //    hubo una venta mientras el formulario estaba abierto, esa venta se
+  //    perdía sin dejar rastro. Ahora se ve pero está bloqueado; para
+  //    cambiar el stock hay que usar "⚖ Ajustar stock" (pide motivo).
+  document.getElementById('prod-stock').disabled = true;
+  document.getElementById('prod-stock-label').textContent = 'Stock actual (u.)';
+  document.getElementById('prod-stock-aviso').style.display = 'block';
   abrirModal('modal-producto');
 }
 
@@ -2702,19 +2827,25 @@ async function guardarProducto() {
     precio,
     precioCaja: parseFloat(document.getElementById('prod-precioCaja').value)||0,
     costo:    parseFloat(document.getElementById('prod-costo').value)||0,
-    stock,
     stockMin: parseFloat(document.getElementById('prod-stock-min').value)||STOCK_MIN_DEFAULT,
     proveedorHabitual: document.getElementById('prod-proveedor').value.trim()
   };
 
   if (id) {
+    // ✅ FIX: el stock NO se toca desde este formulario al editar un producto
+    //    existente — queda protegido (ver editarProducto). Solo se cambia
+    //    desde "⚖ Ajustar stock", que pide motivo y deja registro.
     await updateDoc('productos', id, data);
     const idx = productos.findIndex(p => p.id===id);
     if (idx >= 0) productos[idx] = { ...productos[idx], ...data };
   } else {
+    data.stock = stock;
     const newId = await saveDoc('productos', data);
     productos.push({ id:newId, ...data });
     productos.sort((a,b) => a.nombre.localeCompare(b.nombre));
+    if (stock > 0) {
+      await registrarMovimientoStock(newId, nombre, 'ajuste_positivo', stock, 0, stock, 'Alta de producto nuevo');
+    }
   }
 
   guardarLocal();
@@ -2860,12 +2991,21 @@ function importarExcel(input) {
       let nuevos=0, actualizados=0;
       for (const fila of filas) {
         const ex = productos.find(p => p.nombre.toLowerCase()===fila.nombre.toLowerCase());
-        if (ex) { await updateDoc('productos', ex.id, fila); Object.assign(ex, fila); actualizados++; }
+        if (ex) {
+          // ✅ FIX: el stock de un producto que YA existe nunca se pisa desde
+          //    un Excel importado (la columna de stock del proveedor no es
+          //    la fuente de verdad de lo que tenemos nosotros en depósito).
+          //    Solo se actualizan precio/costo/tipo/bodega/varietal.
+          const { stock, ...filaSinStock } = fila;
+          await updateDoc('productos', ex.id, filaSinStock);
+          Object.assign(ex, filaSinStock);
+          actualizados++;
+        }
         else { const id = await saveDoc('productos', fila); productos.push({id,...fila}); nuevos++; }
       }
       productos.sort((a,b) => a.nombre.localeCompare(b.nombre));
       guardarLocal(); renderStock(); renderVentasGrid();
-      toast('✅ Importado: '+nuevos+' nuevos, '+actualizados+' actualizados', 'success');
+      toast('✅ Importado: '+nuevos+' nuevos, '+actualizados+' actualizados (el stock de los ya existentes no se tocó — usá "⚖ Ajustar stock" si hace falta corregirlo)', 'success');
       input.value = '';
     } catch(err) {
       console.error('[Excel]', err);
@@ -3010,9 +3150,12 @@ async function registrarCompra() {
   compra.id = id;
   compras.unshift(compra);
 
-  // ✅ Si la compra es "a crédito", ahora sí queda registrado que le
-  //    debemos esa plata al proveedor (antes esto se perdía por completo).
-  if (proveedorId && pago === 'credito-proveedor' && calcTotal > 0) {
+  // ✅ Toda compra genera deuda en la cuenta corriente del proveedor,
+  //    sin importar la forma de pago elegida acá. La caja general NO se
+  //    toca al cargar una boleta — solo se ajusta cuando se registra un
+  //    pago real al proveedor (ver registrarPagoProveedor), que ahí sí
+  //    descuenta la deuda y genera el egreso correspondiente en caja.
+  if (proveedorId && calcTotal > 0) {
     await agregarMovimientoCCProveedor(proveedorId, 'compra', calcTotal, fecha, `Compra${remito?' remito '+remito:''} #${id}`);
   }
 
@@ -3047,13 +3190,10 @@ async function registrarCompra() {
     }
   }
 
-  // Egreso de caja
-  if (calcTotal > 0 && pago !== 'credito-proveedor') {
-    const mov = { fecha:new Date().toISOString(), concepto:`Compra a ${proveedor}${remito?' ('+remito+')':''}`, monto:calcTotal, tipo:'egreso', medio:pago };
-    const mid = await saveDoc('movimientos', mov);
-    mov.id = mid;
-    movimientos.unshift(mov);
-  }
+  // ✅ Cargar una boleta de compra ya NO genera un egreso en la caja general.
+  //    La compra queda reflejada en Compras + Stock + Proveedores (como deuda,
+  //    ver arriba). El impacto real en caja ocurre recién cuando se registra
+  //    un pago efectivo al proveedor desde la sección Proveedores.
 
   guardarLocal();
   lineasCompra = [];
@@ -3065,7 +3205,7 @@ async function registrarCompra() {
   cargarCompras();
   renderStock();
   renderCaja();
-  toast('✅ Compra registrada y stock actualizado', 'success');
+  toast('✅ Compra registrada, stock actualizado y deuda cargada al proveedor (no afecta la caja)', 'success');
 }
 
 function cargarCompras() {
@@ -3202,13 +3342,23 @@ function renderHistorial() {
     return pasaFecha && pasaPago && pasaProd;
   });
 
-  const total = filtradas.filter(v=>v.estado!=='anulada').reduce((a,v) => a+(v.total||0), 0);
-  const totalGanancia = filtradas.filter(v=>v.estado!=='anulada').reduce((a,v) => a+(v.ganancia||0), 0);
+  // ✅ FIX: el resumen de arriba ("Total · Ganancia") sumaba la boleta
+  //    completa de cada venta, incluso con el filtro por vino activo —
+  //    las filas de la tabla ya filtraban bien, pero el resumen no.
+  //    Ahora, con filtro de vino, suma solo las líneas de ese vino en
+  //    cada venta (igual que hace cada fila individual más abajo).
+  const validas = filtradas.filter(v => v.estado !== 'anulada');
+  const total = prodId
+    ? validas.reduce((a,v) => a + (v.items||[]).filter(i=>i.prodId===prodId).reduce((b,i)=>b+(i.precio||0)*(i.qty||0),0), 0)
+    : validas.reduce((a,v) => a+(v.total||0), 0);
+  const totalGanancia = prodId
+    ? validas.reduce((a,v) => a + (v.items||[]).filter(i=>i.prodId===prodId).reduce((b,i)=>b+((i.precio||0)-(i.costoUnit||0))*(i.qty||0),0), 0)
+    : validas.reduce((a,v) => a+(v.ganancia||0), 0);
 
   // Si hay filtro por producto, mostrar cuántas unidades se vendieron
   let resumenProd = '';
   if (prodId) {
-    const uds = filtradas.reduce((a,v) =>
+    const uds = validas.reduce((a,v) =>
       a + (v.items||[]).filter(i=>i.prodId===prodId).reduce((b,i)=>b+i.qty,0), 0);
     const nombreProd = document.getElementById('h-producto')?.options[document.getElementById('h-producto').selectedIndex]?.text || '';
     resumenProd = ` · <strong>${nombreProd}</strong>: ${uds} unidades vendidas`;
@@ -3483,6 +3633,103 @@ async function eliminarMovimientoManual(id) {
   toast('🗑 Movimiento eliminado', 'success');
 }
 
+// ══════════════════════════════════════════════════════════
+// ✅ MIGRACIÓN: sacar egresos viejos de compras de la caja general
+// Antes de este cambio, cargar una boleta en efectivo/transferencia
+// generaba automáticamente un egreso en 'movimientos' (caja). Ahora ya
+// no pasa más (ver registrarCompra), pero las compras viejas pueden
+// seguir teniendo ese egreso dando vueltas en la caja.
+//
+// Esta función:
+// 1) Busca en 'movimientos' los egresos con concepto "Compra a ..."
+// 2) Los empareja 1 a 1 con la compra que los generó (mismo texto de
+//    concepto y mismo monto — así es exactamente como se armaban)
+// 3) Por cada par encontrado: saca el egreso de caja y se asegura de
+//    que la deuda quede cargada en la cuenta corriente del proveedor
+// No borra ni toca nada de Ventas/Ingresos, y si no logra emparejar
+// un egreso con una compra exacta, lo deja sin tocar para revisión manual.
+// ══════════════════════════════════════════════════════════
+async function migrarComprasFueraDeCaja() {
+  const candidatosCaja = movimientos.filter(m => m.tipo === 'egreso' && /^Compra a /.test(m.concepto || ''));
+
+  if (!candidatosCaja.length) {
+    toast('No se encontraron egresos de caja generados por compras. Puede que ya estén migrados.', '');
+    return;
+  }
+
+  const usados = new Set();
+  const emparejados = [];
+  const sinMatch = [];
+
+  for (const m of candidatosCaja) {
+    const match = compras.find(c => {
+      if (usados.has(c.id)) return false;
+      const conceptoEsperado = `Compra a ${c.proveedor}${c.remito ? ' (' + c.remito + ')' : ''}`;
+      return conceptoEsperado === m.concepto && Math.abs((c.total || 0) - (m.monto || 0)) < 1;
+    });
+    if (match) {
+      usados.add(match.id);
+      emparejados.push({ movimiento: m, compra: match });
+    } else {
+      sinMatch.push(m);
+    }
+  }
+
+  if (!emparejados.length) {
+    toast(`No se pudo emparejar ningún egreso de caja con una compra registrada (${sinMatch.length} sin coincidencia exacta). Revisalos manualmente en la lista de Movimientos.`, 'error');
+    return;
+  }
+
+  const totalMonto = emparejados.reduce((a, e) => a + (e.movimiento.monto || 0), 0);
+  const ok = confirm(
+    `Se encontraron ${emparejados.length} compra(s) que hoy figuran como egreso en la caja general (total ${formatPeso(totalMonto)}).\n\n` +
+    `Esto va a:\n` +
+    `• Sacar esos ${emparejados.length} movimientos de la caja general\n` +
+    `• Asegurarse de que cada una quede cargada como deuda en la cuenta corriente del proveedor correspondiente\n` +
+    (sinMatch.length ? `\n⚠ Hay ${sinMatch.length} egreso(s) con "Compra a..." que no se pudieron emparejar exactamente con una compra — esos NO se van a tocar.\n` : '') +
+    `\nEsta acción no se puede deshacer automáticamente. ¿Confirmás?`
+  );
+  if (!ok) return;
+
+  let migrados = 0, deudaAgregada = 0, errores = 0;
+
+  for (const { movimiento, compra } of emparejados) {
+    try {
+      let proveedorId = compra.proveedorId;
+      if (!proveedorId) {
+        proveedorId = await buscarOCrearProveedor(compra.proveedor);
+        compra.proveedorId = proveedorId;
+        await updateDoc('compras', compra.id, { proveedorId });
+      }
+
+      const cc = await obtenerCCProveedor(proveedorId);
+      const detalleEsperado = `Compra${compra.remito ? ' remito ' + compra.remito : ''} #${compra.id}`;
+      const yaExiste = (cc.movimientos || []).some(mv => mv.tipo === 'compra' && mv.detalle === detalleEsperado);
+      if (!yaExiste) {
+        await agregarMovimientoCCProveedor(proveedorId, 'compra', compra.total || movimiento.monto, compra.fecha, detalleEsperado);
+        deudaAgregada++;
+      }
+
+      await deleteDoc('movimientos', movimiento.id);
+      movimientos = movimientos.filter(m => m.id !== movimiento.id);
+      migrados++;
+    } catch (e) {
+      console.error('[Migración compras→proveedores] Error con compra', compra.id, e);
+      errores++;
+    }
+  }
+
+  guardarLocal();
+  renderCaja();
+  renderProveedores();
+  toast(
+    `✅ Migración lista: ${migrados} egreso(s) sacados de caja, ${deudaAgregada} deuda(s) de proveedor cargadas` +
+    (errores ? `, ${errores} con error (ver consola)` : '') +
+    (sinMatch.length ? `. ${sinMatch.length} sin coincidencia exacta quedaron sin tocar.` : ''),
+    'success'
+  );
+}
+
 async function registrarMovimiento() {
   const tipo    = document.getElementById('mov-tipo').value;
   const concepto= document.getElementById('mov-concepto').value.trim();
@@ -3516,9 +3763,10 @@ async function registrarMovimiento() {
 function abrirModal(id)  { document.getElementById(id).classList.add('open'); }
 function cerrarModal(id) { document.getElementById(id).classList.remove('open'); }
 
-document.addEventListener('click', e => {
-  if (e.target.classList.contains('modal-overlay')) e.target.classList.remove('open');
-});
+// ✅ FIX: antes, tocar afuera del modal (por accidente, ej. en celular)
+//    lo cerraba y se perdía lo que se estaba cargando/editando. Ahora
+//    los modales solo se cierran con los botones "Cancelar", "Cerrar"
+//    o "Guardar" — nunca por click afuera.
 
 // ══════════════════════════════════════════════════════════
 // CONFIG
@@ -3975,7 +4223,7 @@ async function verDetalleProveedor(proveedorId) {
   const cc = await obtenerCCProveedor(proveedorId);
   const comprasProv = compras.filter(c => c.proveedorId === proveedorId ||
     (c.proveedor && prov.nombre && c.proveedor.toLowerCase() === prov.nombre.toLowerCase()));
-  const totalCompras = comprasProv.reduce((a,c) => a + (c.total||0), 0);
+  const totalCompras = comprasProv.filter(c => c.estado !== 'anulada').reduce((a,c) => a + (c.total||0), 0);
 
   document.getElementById('detalle-proveedor-nombre').textContent = '🚚 ' + (prov.nombre || '(sin nombre)');
   document.getElementById('detalle-prov-saldo').textContent = formatPeso(cc.saldo || 0);
@@ -4000,11 +4248,14 @@ async function verDetalleProveedor(proveedorId) {
   if (!comprasProv.length) {
     hEl.innerHTML = '<p style="font-size:12px; color:var(--text-muted);">Sin compras registradas.</p>';
   } else {
-    hEl.innerHTML = '<ul class="mini-list">' + comprasProv.slice(0,10).map(c => `
-      <li>
-        <span>${formatFechaCorta(c.fecha)} · ${(c.items||[]).map(i=>`${i.qty}x ${i.nombre}`).join(', ').slice(0,50)}</span>
-        <span style="font-weight:600;">${formatPeso(c.total||0)}</span>
-      </li>`).join('') + '</ul>';
+    hEl.innerHTML = '<ul class="mini-list">' + comprasProv.slice(0,10).map(c => {
+      const anulada = c.estado === 'anulada';
+      return `
+      <li ${anulada ? 'style="opacity:0.55;"' : ''}>
+        <span>${formatFechaCorta(c.fecha)} · ${(c.items||[]).map(i=>`${i.qty}x ${i.nombre}`).join(', ').slice(0,50)}${anulada ? ' <span class="badge badge-out" style="margin-left:4px;">ANULADA</span>' : ''}</span>
+        <span style="font-weight:600; ${anulada?'text-decoration:line-through;':''}">${formatPeso(c.total||0)}</span>
+      </li>`;
+    }).join('') + '</ul>';
   }
 
   document.getElementById('panel-proveedor-detalle').style.display = 'block';
@@ -4690,26 +4941,55 @@ async function eliminarRemito(id) {
 
   if (!remito) { toast('Remito no encontrado', 'error'); return; }
 
-  const itemsText = (remito.items || []).map(i => `${i.qty}x ${i.nombre || i.prodId}`).join(', ');
-  if (!confirm(`¿Eliminar este remito?\n\nProveedor: ${remito.proveedor || '—'}\nProductos: ${itemsText}\n\n⚠ Se restará el stock correspondiente.`)) return;
+  // ✅ FIX: antes esta función solo restaba stock EN SILENCIO — no tocaba
+  //    la compra asociada (quedaba fantasma en Compras), no revertía la
+  //    deuda que esa compra había generado al proveedor, y no dejaba
+  //    rastro en el historial de stock. Eso podía desincronizar el stock
+  //    Y dejar deuda de proveedor que ya no correspondía.
+  const compraAsociada = remito.compraId ? compras.find(c => c.id === remito.compraId) : null;
 
-  // 1. Restar stock (inverso de cargar remito)
+  const itemsText = (remito.items || []).map(i => `${i.qty}x ${i.nombre || i.prodId}`).join(', ');
+  const avisoCompra = (compraAsociada && compraAsociada.estado !== 'anulada')
+    ? `\n⚠ También se va a anular la compra asociada (${formatPeso(compraAsociada.total||0)}) y se va a descontar esa deuda de la cuenta corriente del proveedor.`
+    : '';
+  if (!confirm(`¿Eliminar este remito?\n\nProveedor: ${remito.proveedor || '—'}\nProductos: ${itemsText}\n\n⚠ Se restará el stock correspondiente.${avisoCompra}`)) return;
+
+  // 1. Restar stock (inverso de cargar remito) — CON registro en el historial
   for (const item of (remito.items || [])) {
     const prod = productos.find(p => p.id === item.prodId);
     if (prod) {
-      prod.stock = Math.max(0, (prod.stock || 0) - (item.qty || 0));
+      const stockAnterior = prod.stock || 0;
+      prod.stock = Math.max(0, stockAnterior - (item.qty || 0));
       await updateDoc('productos', prod.id, { stock: prod.stock });
+      await registrarMovimientoStock(prod.id, prod.nombre, 'anulacion_compra', item.qty || 0, stockAnterior, prod.stock, `Eliminación de remito${remito.remito?' '+remito.remito:''}`, id);
     }
   }
 
-  // 2. Eliminar documento en Firestore
+  // 2. Si había una compra asociada, anularla (no se borra: queda en el
+  //    historial marcada como anulada) y descontar la deuda que había
+  //    generado al proveedor.
+  if (compraAsociada && compraAsociada.estado !== 'anulada') {
+    await updateDoc('compras', compraAsociada.id, { estado: 'anulada', motivoAnulacion: 'Remito eliminado' });
+    compraAsociada.estado = 'anulada';
+    compraAsociada.motivoAnulacion = 'Remito eliminado';
+
+    const proveedorId = compraAsociada.proveedorId || (compraAsociada.proveedor ? await buscarOCrearProveedor(compraAsociada.proveedor) : null);
+    if (proveedorId && compraAsociada.total > 0) {
+      await agregarMovimientoCCProveedor(proveedorId, 'ajuste', compraAsociada.total, new Date().toISOString().slice(0,10), `Anulación compra${remito.remito?' remito '+remito.remito:''} #${compraAsociada.id}`);
+    }
+  }
+
+  // 3. Eliminar documento en Firestore (el remito en sí es solo un
+  //    comprobante imprimible — la compra que representa queda anulada
+  //    arriba, así que la trazabilidad no se pierde)
   await deleteDoc('remitos', id);
 
   guardarLocal();
   renderStock();
   renderVentasGrid();
   renderRemitosCompras(); // refrescar panel en Compras
-  toast('🗑 Remito eliminado y stock ajustado', 'success');
+  renderProveedores();
+  toast('🗑 Remito eliminado, stock ajustado' + (compraAsociada ? ' y compra/deuda del proveedor anuladas' : ''), 'success');
 }
 </script>
 </body>
