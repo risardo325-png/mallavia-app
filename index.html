@@ -1338,11 +1338,28 @@ function unidadesDeStock(item) {
   return (parseFloat(item.qty) || 0) * (item.tipoVenta === 'caja' ? unidadesPorCaja : 1);
 }
 
+function costoUnitarioParaGanancia(item) {
+  const costo = parseFloat(item.costoUnit) || 0;
+  const precio = parseFloat(item.precio) || 0;
+  if (!costo || item.costoEsCaja === false) return costo;
+  if (item.costoEsCaja === true) return costo / (parseFloat(item.unidadesPorCaja) || UNIDADES_POR_CAJA);
+
+  // Compatibilidad con ventas antiguas: en algunas se guardó el importe de
+  // una caja como si fuera el costo de una botella. Solo se corrige cuando la
+  // señal es inequívoca: 6/12 botellas, costo muy superior al precio vendido
+  // y costo por caja dividido 6 menor que ese precio.
+  const qty = parseFloat(item.qty) || 0;
+  const unidadesCaja = parseFloat(item.unidadesPorCaja) || UNIDADES_POR_CAJA;
+  const pareceCostoDeCaja = precio > 0 && qty >= unidadesCaja && qty % unidadesCaja === 0 &&
+    costo >= precio * 2 && (costo / unidadesCaja) < precio;
+  return pareceCostoDeCaja ? costo / unidadesCaja : costo;
+}
+
 function calcularGananciaVenta(venta) {
   if (!venta || venta.estado === 'anulada') return 0;
   const margenItems = (venta.items || []).reduce((acum, item) =>
     acum + ((parseFloat(item.precio) || 0) * (parseFloat(item.qty) || 0)) -
-      ((parseFloat(item.costoUnit) || 0) * unidadesDeStock(item)), 0);
+      (costoUnitarioParaGanancia(item) * unidadesDeStock(item)), 0);
   return margenItems - (parseFloat(venta.descuento) || 0);
 }
 
@@ -2607,7 +2624,7 @@ function agregarItemCarrito(prodId, precio, tipoVenta) {
   if (idx >= 0) {
     carrito[idx].qty++;
   } else {
-    carrito.push({ key, prodId, nombre: prod.nombre + (tipoVenta==='caja'?' (Caja)':''), precio, qty:1, tipoVenta, unidadesPorCaja: UNIDADES_POR_CAJA, costoUnit: prod.costo||0 });
+    carrito.push({ key, prodId, nombre: prod.nombre + (tipoVenta==='caja'?' (Caja)':''), precio, qty:1, tipoVenta, unidadesPorCaja: UNIDADES_POR_CAJA, costoUnit: prod.costo||0, costoEsCaja:false });
   }
   renderCarrito();
   toast(`${prod.nombre} (${tipoVenta}) agregado`);
@@ -2721,7 +2738,7 @@ async function procesarVenta() {
   const pago    = document.getElementById('venta-pago').value;
   const { subtotal, descuentoMonto, total } = calcularTotalConDescuento();
   // El descuento sale directo de la ganancia (el costo de cada botella no cambia)
-  const gananciaTotal = carrito.reduce((a,c) => a + (c.precio * c.qty) - ((c.costoUnit||0) * unidadesDeStock(c)), 0) - descuentoMonto;
+  const gananciaTotal = carrito.reduce((a,c) => a + (c.precio * c.qty) - (costoUnitarioParaGanancia(c) * unidadesDeStock(c)), 0) - descuentoMonto;
 
   // MEJORA 1: usar fecha del input, con fallback a hoy
   const fechaInput = document.getElementById('venta-fecha')?.value;
@@ -2731,7 +2748,7 @@ async function procesarVenta() {
 
   const venta = {
     fecha, cliente, pago, subtotal, descuento: descuentoMonto, total, ganancia: gananciaTotal,
-    items: carrito.map(c => ({prodId:c.prodId, nombre:c.nombre, precio:c.precio, qty:c.qty, tipoVenta:c.tipoVenta||'botella', unidadesPorCaja:c.unidadesPorCaja||UNIDADES_POR_CAJA, costoUnit:c.costoUnit||0}))
+    items: carrito.map(c => ({prodId:c.prodId, nombre:c.nombre, precio:c.precio, qty:c.qty, tipoVenta:c.tipoVenta||'botella', unidadesPorCaja:c.unidadesPorCaja||UNIDADES_POR_CAJA, costoUnit:c.costoUnit||0, costoEsCaja:false}))
   };
 
   // ── Gestión de cliente automático ──
@@ -3202,7 +3219,7 @@ function renderLineasCompra() {
         ${productos.map(p => `<option value="${p.id}" ${l.prodId===p.id?'selected':''}>${p.nombre}</option>`).join('')}
       </select>
       <input type="number" placeholder="Cant." value="${l.qty}" min="1" onchange="lineasCompra[${i}].qty=parseFloat(this.value)||1; actualizarSubtotalCompra()" style="font-size:12px;">
-      <input type="number" placeholder="P.Costo" value="${l.precio||''}" onchange="lineasCompra[${i}].precio=parseFloat(this.value)||0; actualizarSubtotalCompra()" style="font-size:12px;">
+       <input type="number" placeholder="Costo por botella" title="Ingresá el costo de UNA botella/unidad, no el total de la caja" value="${l.precio||''}" onchange="lineasCompra[${i}].precio=parseFloat(this.value)||0; actualizarSubtotalCompra()" style="font-size:12px;">
       <span style="font-size:11px; color:var(--text-muted); text-align:right;">${l.precio && l.qty ? formatPeso(l.precio * l.qty) : ''}</span>
       <button class="btn btn-danger btn-sm" onclick="lineasCompra.splice(${i},1); renderLineasCompra()">✕</button>
     </div>`).join('');
@@ -3482,7 +3499,7 @@ function renderHistorial() {
     ? validas.reduce((a,v) => a + (v.items||[]).filter(i=>i.prodId===prodId).reduce((b,i)=>b+(i.precio||0)*(i.qty||0),0), 0)
     : validas.reduce((a,v) => a+(v.total||0), 0);
   const totalGanancia = prodId
-    ? validas.reduce((a,v) => a + (v.items||[]).filter(i=>i.prodId===prodId).reduce((b,i)=>b+((i.precio||0)-(i.costoUnit||0))*(i.qty||0),0), 0)
+    ? validas.reduce((a,v) => a + (v.items||[]).filter(i=>i.prodId===prodId).reduce((b,i)=>b+((i.precio||0)*(i.qty||0))-(costoUnitarioParaGanancia(i)*unidadesDeStock(i)),0), 0)
     : validas.reduce((a,v) => a + calcularGananciaVenta(v), 0);
 
   // Si hay filtro por producto, mostrar cuántas unidades se vendieron
@@ -3512,7 +3529,7 @@ function renderHistorial() {
       ? itemsAMostrar.reduce((a,i) => a + (i.precio||0)*(i.qty||0), 0)
       : (v.total||0);
     const gananciaMostrada = prodId
-      ? itemsAMostrar.reduce((a,i) => a + ((i.precio||0)-(i.costoUnit||0))*(i.qty||0), 0)
+      ? itemsAMostrar.reduce((a,i) => a + ((i.precio||0)*(i.qty||0))-(costoUnitarioParaGanancia(i)*unidadesDeStock(i)), 0)
       : calcularGananciaVenta(v);
     return `
     <tr ${anulada?'style="opacity:0.55;"':''}>
@@ -4040,7 +4057,8 @@ function toast(msg, type='') {
 // ✅ Revierte los efectos de una venta (stock, caja, cuenta corriente) sin
 //    tocar su estado en la base — la usan tanto "anular" como "editar"
 //    (editar = revertir lo viejo + aplicar lo nuevo, con el mismo id).
-async function _revertirEfectosVenta(venta, motivoPrefix) {
+async function _revertirEfectosVenta(venta, motivoPrefix, opciones = {}) {
+  const borrarPorCompleto = opciones.borrarPorCompleto === true;
   const id = venta.id;
   // 1. Restaurar stock de cada producto (con log de movimiento)
   for (const item of (venta.items||[])) {
@@ -4056,7 +4074,8 @@ async function _revertirEfectosVenta(venta, motivoPrefix) {
 
   // 2. Revertir cuenta corriente si aplica
   if (venta.pago === 'cuenta-corriente' && venta.clienteId) {
-    await agregarMovimientoCC(
+    if (borrarPorCompleto) await eliminarMovimientoCCDeVenta(venta.clienteId, id);
+    else await agregarMovimientoCC(
       venta.clienteId, 'anulacion', venta.total,
       new Date().toISOString(), `${motivoPrefix} #${id}`
     );
@@ -4072,7 +4091,7 @@ async function _revertirEfectosVenta(venta, motivoPrefix) {
       const movOrig = movimientos[movIdx];
       await deleteDoc('movimientos', movOrig.id);
       movimientos.splice(movIdx, 1);
-    } else {
+    } else if (!borrarPorCompleto) {
       const contraMovimiento = {
         fecha: new Date().toISOString(),
         concepto: `${motivoPrefix} #${id} - ${venta.cliente||'cliente'}`,
@@ -4088,23 +4107,34 @@ async function _revertirEfectosVenta(venta, motivoPrefix) {
   }
 }
 
+async function eliminarMovimientosStockDeVenta(ventaId) {
+  const vinculados = stockMovimientos.filter(m => m.refId === ventaId || (m.motivo || '').includes('#' + ventaId));
+  for (const mov of vinculados) await deleteDoc('stock_movimientos', mov.id);
+  stockMovimientos = stockMovimientos.filter(m => !vinculados.some(x => x.id === m.id));
+}
+
+async function eliminarMovimientoCCDeVenta(clienteId, ventaId) {
+  const cc = await obtenerCC(clienteId);
+  const movimientosCC = (cc.movimientos || []).filter(m =>
+    !(m.tipo === 'venta' && (m.detalle || '').includes('#' + ventaId))
+  );
+  if (movimientosCC.length === (cc.movimientos || []).length) return;
+  const saldo = movimientosCC.reduce((acum, m) => acum + (m.tipo === 'venta' ? (m.monto || 0) : -(m.monto || 0)), 0);
+  const actualizado = { ...cc, clienteId, saldo, movimientos: movimientosCC, updatedAt: new Date().toISOString() };
+  await saveDoc('cuentas_corrientes', actualizado, clienteId);
+  cuentasCorrientes[clienteId] = { ...actualizado, id: clienteId };
+}
+
 async function anularVenta(id) {
   const venta = ventas.find(v => v.id === id);
   if (!venta) { toast('Venta no encontrada', 'error'); return; }
-  if (venta.estado === 'anulada') { toast('Esta venta ya está anulada', 'error'); return; }
-
   const itemsText = (venta.items||[]).map(i => `${i.qty}x ${i.nombre}`).join(', ');
-  if (!confirm(`¿Anular esta venta?\n\nCliente: ${venta.cliente||'Sin nombre'}\nTotal: ${formatPeso(venta.total||0)}\nProductos: ${itemsText}\n\n⚠ Se restaurará el stock y se ajustará la caja. La venta queda en el historial marcada como ANULADA (no se borra).`)) return;
-  const motivo = prompt('Motivo de la anulación (opcional, pero recomendado):', '') || '';
+  if (!confirm(`¿Eliminar esta venta por completo?\n\nCliente: ${venta.cliente||'Sin nombre'}\nTotal: ${formatPeso(venta.total||0)}\nProductos: ${itemsText}\n\nSe restaurará el stock, se quitará el movimiento de caja/cuenta corriente y se eliminará la venta. Esta acción no se puede deshacer.`)) return;
 
-  await _revertirEfectosVenta(venta, `Anulación venta${motivo?': '+motivo:''}`);
-
-  // ✅ FIX: marcar como ANULADA en vez de borrar — la venta queda para
-  //    siempre en el historial, auditable, con su motivo.
-  const dataAnulacion = { estado: 'anulada', motivoAnulacion: motivo, fechaAnulacion: new Date().toISOString() };
-  await updateDoc('ventas', id, dataAnulacion);
-  const idx = ventas.findIndex(v => v.id === id);
-  if (idx >= 0) ventas[idx] = { ...ventas[idx], ...dataAnulacion };
+  await _revertirEfectosVenta(venta, 'Eliminación de venta', { borrarPorCompleto:true });
+  await eliminarMovimientosStockDeVenta(id);
+  await deleteDoc('ventas', id);
+  ventas = ventas.filter(v => v.id !== id);
   guardarLocal();
 
   // Refrescar UI
@@ -4118,7 +4148,7 @@ async function anularVenta(id) {
     await verDetalleCliente(clienteSeleccionadoId);
   }
 
-  toast('✕ Venta anulada — stock restaurado, caja ajustada, y queda en el historial', 'success');
+  toast('✅ Venta eliminada por completo — stock y caja restaurados', 'success');
 }
 
 // ══════════════════════════════════════════════════════════
@@ -4176,7 +4206,7 @@ function agregarItemEdicionVenta() {
   if (!p) return;
   const existente = edicionVentaItems.find(i => i.prodId === prodId);
   if (existente) existente.qty += 1;
-  else edicionVentaItems.push({ prodId, nombre: p.nombre, precio: p.precio||0, qty: 1, tipoVenta: 'botella', costoUnit: p.costo||0 });
+  else edicionVentaItems.push({ prodId, nombre: p.nombre, precio: p.precio||0, qty: 1, tipoVenta: 'botella', costoUnit: p.costo||0, costoEsCaja:false });
   sel.value = '';
   renderEdicionVentaItems();
 }
@@ -4215,7 +4245,7 @@ async function guardarEdicionVenta() {
   const subtotal   = edicionVentaItems.reduce((a,i) => a + (i.precio||0)*(i.qty||0), 0);
   const descuento  = venta.descuento || 0; // el descuento original no se toca en esta pantalla
   const total      = Math.max(0, subtotal - descuento);
-  const ganancia   = edicionVentaItems.reduce((a,i) => a + ((i.precio||0)*(i.qty||0)) - ((i.costoUnit||0)*unidadesDeStock(i)), 0) - descuento;
+  const ganancia   = edicionVentaItems.reduce((a,i) => a + ((i.precio||0)*(i.qty||0)) - (costoUnitarioParaGanancia(i)*unidadesDeStock(i)), 0) - descuento;
   const fecha      = new Date(fechaInp + 'T12:00:00').toISOString();
 
   // 4. Aplicar los nuevos efectos de caja/CC
