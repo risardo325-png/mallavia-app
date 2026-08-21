@@ -571,6 +571,7 @@
       <button class="btn btn-outline" onclick="document.getElementById('excel-import').click()">📥 Importar Excel</button>
       <button class="btn btn-outline" onclick="sincronizarCatalogoAgosto2026()" title="Corrige precios, código y bodega según la última planilla de Agosto 2026, y agrega los vinos nuevos que falten">🔄 Sincronizar lista Agosto 2026</button>
       <button class="btn btn-outline" onclick="auditarStock()" title="Compara el stock actual de cada producto contra lo que indica su historial de movimientos, para encontrar diferencias sin revisar compra por compra">🔍 Auditar stock</button>
+      <button class="btn btn-gold" onclick="abrirRegularizacionStock()" title="Ingresá el conteo físico actual para dejar el stock correcto desde hoy, sin borrar el historial">⚖ Regularizar con conteo real</button>
       <input type="file" id="excel-import" accept=".xlsx,.xls" style="display:none" onchange="importarExcel(this)">
     </div>
     <div id="stock-alerts"></div>
@@ -722,6 +723,7 @@
       <div class="card-title" style="justify-content:space-between;">
         <span>🔧 Sacar compras viejas de la caja</span>
         <button class="btn btn-outline btn-sm" onclick="migrarComprasFueraDeCaja()">Revisar y migrar</button>
+        <button class="btn btn-gold btn-sm" onclick="abrirRegularizacionCaja()">⚖ Regularizar saldo real</button>
       </div>
       <p style="font-size:12px; color:var(--text-muted); margin:0;">Antes, cargar una boleta en efectivo/transferencia generaba un egreso automático acá en Caja. Ahora eso no pasa más — pero las compras que ya cargaste antes de este cambio pueden seguir apareciendo como egreso. Este botón busca esos egresos, los saca de la caja general y se asegura de que la deuda quede reflejada en la cuenta corriente del proveedor correspondiente. Antes de tocar nada te muestra cuántos encontró y pide confirmación.</p>
     </div>
@@ -929,6 +931,44 @@
       </div>
       <div class="modal-footer">
         <button class="btn btn-outline" onclick="cerrarModal('modal-auditoria-stock')">Cerrar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: regularización inicial de stock con conteo físico -->
+  <div class="modal-overlay" id="modal-regularizar-stock">
+    <div class="modal" style="max-width:760px;">
+      <div class="modal-header">
+        <span>⚖ Regularizar stock con conteo real</span>
+        <button class="close-btn" onclick="cerrarModal('modal-regularizar-stock')">×</button>
+      </div>
+      <div class="modal-body">
+        <p style="font-size:12px; color:var(--text-muted); margin-top:0;">El valor de la izquierda viene de Firebase. Escribí solo el conteo físico de hoy. Al guardar se registrará cada diferencia como un ajuste con fecha y motivo; no se borra ninguna venta ni compra anterior.</p>
+        <div id="regularizar-stock-lista" style="max-height:420px; overflow:auto;"></div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-outline" onclick="cerrarModal('modal-regularizar-stock')">Cancelar</button>
+        <button class="btn btn-primary" onclick="confirmarRegularizacionStock()">Guardar conteo y regularizar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: regularización de caja contra los saldos reales -->
+  <div class="modal-overlay" id="modal-regularizar-caja">
+    <div class="modal">
+      <div class="modal-header">
+        <span>⚖ Regularizar saldo de caja</span>
+        <button class="close-btn" onclick="cerrarModal('modal-regularizar-caja')">×</button>
+      </div>
+      <div class="modal-body">
+        <p style="font-size:12px; color:var(--text-muted); margin-top:0;">Ingresá lo que realmente tenés hoy. El sistema agregará únicamente los movimientos de ajuste necesarios y conservará todo el historial previo.</p>
+        <div class="form-group"><label>Efectivo contado ($)</label><input type="number" min="0" id="rc-efectivo" placeholder="0"></div>
+        <div class="form-group"><label>Saldo digital real ($)</label><input type="number" min="0" id="rc-digital" placeholder="0"></div>
+        <p id="rc-diferencia" style="font-size:12px; color:var(--text-muted);"></p>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-outline" onclick="cerrarModal('modal-regularizar-caja')">Cancelar</button>
+        <button class="btn btn-primary" onclick="confirmarRegularizacionCaja()">Aplicar ajuste</button>
       </div>
     </div>
   </div>
@@ -1289,6 +1329,22 @@ let remitos     = []; // ✅ Estado en memoria para remitos en tiempo real
 let modoLocal   = false;
 
 const STOCK_MIN_DEFAULT = 3;
+// El stock se guarda siempre en botellas/unidades. Una "caja" vendida son
+// seis botellas: tanto el descuento de stock como el costo deben reflejarlo.
+const UNIDADES_POR_CAJA = 6;
+
+function unidadesDeStock(item) {
+  const unidadesPorCaja = parseFloat(item.unidadesPorCaja) || UNIDADES_POR_CAJA;
+  return (parseFloat(item.qty) || 0) * (item.tipoVenta === 'caja' ? unidadesPorCaja : 1);
+}
+
+function calcularGananciaVenta(venta) {
+  if (!venta || venta.estado === 'anulada') return 0;
+  const margenItems = (venta.items || []).reduce((acum, item) =>
+    acum + ((parseFloat(item.precio) || 0) * (parseFloat(item.qty) || 0)) -
+      ((parseFloat(item.costoUnit) || 0) * unidadesDeStock(item)), 0);
+  return margenItems - (parseFloat(venta.descuento) || 0);
+}
 
 // ══════════════════════════════════════════════════════════
 // ✅ FIX #3: FIREBASE INIT — único punto de inicialización
@@ -1834,6 +1890,57 @@ function auditarStock() {
   abrirModal('modal-auditoria-stock');
 }
 
+// El historial no siempre alcanza para reconstruir una existencia física
+// (por ejemplo, si hubo importaciones antiguas). Esta regularización toma el
+// conteo real como fuente de verdad desde hoy, sin destruir la trazabilidad.
+function abrirRegularizacionStock() {
+  const cont = document.getElementById('regularizar-stock-lista');
+  if (!cont) return;
+  const lista = productos.slice().sort((a,b) => (a.nombre||'').localeCompare(b.nombre||''));
+  cont.innerHTML = `<table style="width:100%; font-size:12px; border-collapse:collapse;">
+    <thead><tr style="text-align:left; border-bottom:1px solid var(--border);">
+      <th style="padding:6px;">Producto</th><th style="padding:6px; text-align:right;">Firebase</th><th style="padding:6px; text-align:right; width:130px;">Conteo real</th>
+    </tr></thead>
+    <tbody>${lista.map(p => `<tr style="border-bottom:1px solid var(--border);">
+      <td style="padding:6px;">${p.nombre}</td>
+      <td style="padding:6px; text-align:right;">${p.stock || 0}</td>
+      <td style="padding:6px; text-align:right;"><input class="regularizar-stock-input" data-prod-id="${p.id}" type="number" min="0" step="1" value="${p.stock || 0}" style="width:90px; text-align:right;"></td>
+    </tr>`).join('')}</tbody>
+  </table>`;
+  abrirModal('modal-regularizar-stock');
+}
+
+async function confirmarRegularizacionStock() {
+  const inputs = [...document.querySelectorAll('.regularizar-stock-input')];
+  const cambios = [];
+  for (const input of inputs) {
+    const prod = productos.find(p => p.id === input.dataset.prodId);
+    const contado = parseFloat(input.value);
+    if (!prod || !Number.isFinite(contado) || contado < 0) {
+      toast('Revisá que todos los conteos sean números iguales o mayores a cero', 'error');
+      return;
+    }
+    const anterior = parseFloat(prod.stock) || 0;
+    if (Math.abs(contado - anterior) > 0.001) cambios.push({ prod, anterior, contado });
+  }
+  if (!cambios.length) { toast('El conteo coincide con Firebase; no hubo cambios', ''); return; }
+  if (!confirm(`Se registrarán ${cambios.length} ajuste(s) de stock con el conteo físico de hoy. ¿Confirmás?`)) return;
+
+  for (const cambio of cambios) {
+    const { prod, anterior, contado } = cambio;
+    await updateDoc('productos', prod.id, { stock: contado });
+    prod.stock = contado;
+    await registrarMovimientoStock(prod.id, prod.nombre,
+      contado > anterior ? 'ajuste_positivo' : 'ajuste_negativo',
+      Math.abs(contado - anterior), anterior, contado,
+      'Regularización inicial por conteo físico');
+  }
+  guardarLocal();
+  cerrarModal('modal-regularizar-stock');
+  renderStock(); renderVentasGrid(); renderDashboard();
+  toast(`✅ Stock regularizado: ${cambios.length} producto(s) ajustados`, 'success');
+}
+
 // ══════════════════════════════════════════════════════════
 // ✅ FIX #6: CATÁLOGO — precios exactos del Excel, sin duplicados
 // ══════════════════════════════════════════════════════════
@@ -2113,14 +2220,15 @@ function showPage(p) {
 function renderDashboard() {
   const hoy = new Date().toISOString().slice(0,10);
   const mes = hoy.slice(0,7);
-  const ventasHoy = ventas.filter(v => (v.fecha||'').startsWith(hoy));
-  const ventasMes = ventas.filter(v => (v.fecha||'').startsWith(mes));
+  // Las ventas anuladas se conservan por auditoría, pero no son ingresos ni ganancia.
+  const ventasHoy = ventas.filter(v => v.estado !== 'anulada' && (v.fecha||'').startsWith(hoy));
+  const ventasMes = ventas.filter(v => v.estado !== 'anulada' && (v.fecha||'').startsWith(mes));
   const totalHoy = ventasHoy.reduce((a,v) => a+(v.total||0), 0);
   const totalMes = ventasMes.reduce((a,v) => a+(v.total||0), 0);
 
   // Ganancias
-  const gananciaHoy = ventasHoy.reduce((a,v) => a+(v.ganancia||0), 0);
-  const gananciaMes = ventasMes.reduce((a,v) => a+(v.ganancia||0), 0);
+  const gananciaHoy = ventasHoy.reduce((a,v) => a + calcularGananciaVenta(v), 0);
+  const gananciaMes = ventasMes.reduce((a,v) => a + calcularGananciaVenta(v), 0);
 
   document.getElementById('dash-ventas-hoy').textContent     = formatPeso(totalHoy);
   document.getElementById('dash-ventas-hoy-cnt').textContent = `${ventasHoy.length} transacciones`;
@@ -2271,7 +2379,7 @@ function exportarVentasCSV() {
     Subtotal: v.subtotal||v.total||0,
     Descuento: v.descuento||0,
     Total: v.total||0,
-    Ganancia: v.ganancia||0,
+    Ganancia: calcularGananciaVenta(v),
     Pago: v.pago||'',
     Estado: v.estado==='anulada' ? 'ANULADA' : 'Válida',
     Motivo_anulacion: v.motivoAnulacion||''
@@ -2461,7 +2569,7 @@ function agregarAlCarrito(prodId) {
   if (prod.precioCaja && prod.precioCaja > 0) {
     _pendingProdId = prodId;
     document.getElementById('tv-nombre').textContent = prod.nombre;
-    document.getElementById('tv-precios').textContent = `Stock: ${prod.stock} u.`;
+    document.getElementById('tv-precios').textContent = `Stock: ${prod.stock} botellas (${Math.floor((prod.stock || 0) / UNIDADES_POR_CAJA)} cajas completas).`;
     document.getElementById('tv-precio-bot').textContent = formatPeso(prod.precio||0);
     document.getElementById('tv-precio-caja').textContent = formatPeso(prod.precioCaja);
     document.getElementById('tv-btn-caja').style.display = prod.precioCaja ? 'flex' : 'none';
@@ -2488,11 +2596,18 @@ function agregarItemCarrito(prodId, precio, tipoVenta) {
   if (!prod) return;
   const key = prodId + '_' + tipoVenta;
   const idx = carrito.findIndex(c => c.key === key);
+  const yaReservado = carrito
+    .filter(c => c.prodId === prodId)
+    .reduce((total, item) => total + unidadesDeStock(item), 0);
+  const unidadesNuevaLinea = tipoVenta === 'caja' ? UNIDADES_POR_CAJA : 1;
+  if (yaReservado + unidadesNuevaLinea > (prod.stock || 0)) {
+    toast(`Stock insuficiente: quedan ${prod.stock || 0} botellas`, 'error');
+    return;
+  }
   if (idx >= 0) {
-    if (carrito[idx].qty >= (prod.stock||0)) { toast('No hay más stock disponible', 'error'); return; }
     carrito[idx].qty++;
   } else {
-    carrito.push({ key, prodId, nombre: prod.nombre + (tipoVenta==='caja'?' (Caja)':''), precio, qty:1, tipoVenta, costoUnit: prod.costo||0 });
+    carrito.push({ key, prodId, nombre: prod.nombre + (tipoVenta==='caja'?' (Caja)':''), precio, qty:1, tipoVenta, unidadesPorCaja: UNIDADES_POR_CAJA, costoUnit: prod.costo||0 });
   }
   renderCarrito();
   toast(`${prod.nombre} (${tipoVenta}) agregado`);
@@ -2567,15 +2682,29 @@ function editarPrecioCarrito(idx, valor) {
     const totalSpan = items[idx].querySelector('.carrito-item-total');
     if (totalSpan) totalSpan.textContent = formatPeso(nuevoPrecio * carrito[idx].qty);
   }
-  const total = carrito.reduce((a,c) => a + c.precio*c.qty, 0);
+  const { subtotal, descuentoMonto, total } = calcularTotalConDescuento();
+  document.getElementById('carrito-subtotal').textContent = formatPeso(subtotal);
   document.getElementById('carrito-total').textContent = formatPeso(total);
+  const descRow = document.getElementById('carrito-desc-row');
+  if (descRow) {
+    descRow.style.display = descuentoMonto > 0 ? 'flex' : 'none';
+    const descEl = document.getElementById('carrito-descuento-monto');
+    if (descEl) descEl.textContent = '-' + formatPeso(descuentoMonto);
+  }
 }
 
 function cambiarQty(i, delta) {
   const prod = productos.find(p => p.id === carrito[i].prodId);
   carrito[i].qty += delta;
   if (carrito[i].qty <= 0) carrito.splice(i, 1);
-  else if (prod && carrito[i].qty > (prod.stock||0)) { carrito[i].qty = prod.stock||0; toast('Límite de stock alcanzado','error'); }
+  else if (prod) {
+    const solicitado = carrito.filter(c => c.prodId === prod.id)
+      .reduce((total, item) => total + unidadesDeStock(item), 0);
+    if (solicitado > (prod.stock || 0)) {
+      carrito[i].qty -= delta;
+      toast(`Límite de stock alcanzado: quedan ${prod.stock || 0} botellas`, 'error');
+    }
+  }
   renderCarrito();
 }
 
@@ -2592,7 +2721,7 @@ async function procesarVenta() {
   const pago    = document.getElementById('venta-pago').value;
   const { subtotal, descuentoMonto, total } = calcularTotalConDescuento();
   // El descuento sale directo de la ganancia (el costo de cada botella no cambia)
-  const gananciaTotal = carrito.reduce((a,c) => a + (c.precio - (c.costoUnit||0))*c.qty, 0) - descuentoMonto;
+  const gananciaTotal = carrito.reduce((a,c) => a + (c.precio * c.qty) - ((c.costoUnit||0) * unidadesDeStock(c)), 0) - descuentoMonto;
 
   // MEJORA 1: usar fecha del input, con fallback a hoy
   const fechaInput = document.getElementById('venta-fecha')?.value;
@@ -2602,7 +2731,7 @@ async function procesarVenta() {
 
   const venta = {
     fecha, cliente, pago, subtotal, descuento: descuentoMonto, total, ganancia: gananciaTotal,
-    items: carrito.map(c => ({prodId:c.prodId, nombre:c.nombre, precio:c.precio, qty:c.qty, tipoVenta:c.tipoVenta||'botella', costoUnit:c.costoUnit||0}))
+    items: carrito.map(c => ({prodId:c.prodId, nombre:c.nombre, precio:c.precio, qty:c.qty, tipoVenta:c.tipoVenta||'botella', unidadesPorCaja:c.unidadesPorCaja||UNIDADES_POR_CAJA, costoUnit:c.costoUnit||0}))
   };
 
   // ── Gestión de cliente automático ──
@@ -2621,14 +2750,15 @@ async function procesarVenta() {
     const prod = productos.find(p => p.id === item.prodId);
     if (prod) {
       const stockAnterior = prod.stock||0;
-      prod.stock = Math.max(0, stockAnterior - item.qty);
+      const unidades = unidadesDeStock(item);
+      prod.stock = Math.max(0, stockAnterior - unidades);
       await updateDoc('productos', prod.id, { stock: prod.stock });
-      await registrarMovimientoStock(prod.id, prod.nombre, 'venta', item.qty, stockAnterior, prod.stock, `Venta #${id}`, id);
+      await registrarMovimientoStock(prod.id, prod.nombre, 'venta', unidades, stockAnterior, prod.stock, `Venta #${id}`, id);
     }
   }
 
   // ── Cuenta corriente (si paga en cc) o caja ──
-  if (clienteId) {
+  if (pago === 'cuenta-corriente' && clienteId) {
     await agregarMovimientoCC(clienteId, 'venta', total, fecha, `Venta #${id}`);
   }
 
@@ -3353,7 +3483,7 @@ function renderHistorial() {
     : validas.reduce((a,v) => a+(v.total||0), 0);
   const totalGanancia = prodId
     ? validas.reduce((a,v) => a + (v.items||[]).filter(i=>i.prodId===prodId).reduce((b,i)=>b+((i.precio||0)-(i.costoUnit||0))*(i.qty||0),0), 0)
-    : validas.reduce((a,v) => a+(v.ganancia||0), 0);
+    : validas.reduce((a,v) => a + calcularGananciaVenta(v), 0);
 
   // Si hay filtro por producto, mostrar cuántas unidades se vendieron
   let resumenProd = '';
@@ -3383,7 +3513,7 @@ function renderHistorial() {
       : (v.total||0);
     const gananciaMostrada = prodId
       ? itemsAMostrar.reduce((a,i) => a + ((i.precio||0)-(i.costoUnit||0))*(i.qty||0), 0)
-      : (v.ganancia||0);
+      : calcularGananciaVenta(v);
     return `
     <tr ${anulada?'style="opacity:0.55;"':''}>
       <td>${formatFechaCorta(v.fecha)}</td>
@@ -3483,6 +3613,58 @@ function limpiarFiltrosCaja() {
   document.getElementById('mov-f-hasta').value = '';
   document.getElementById('mov-f-tipo').value  = '';
   renderCaja();
+}
+
+function abrirRegularizacionCaja() {
+  const saldo = calcularSaldo();
+  document.getElementById('rc-efectivo').value = saldo.efectivo;
+  document.getElementById('rc-digital').value = saldo.digital;
+  const actualizar = () => {
+    const efectivo = parseFloat(document.getElementById('rc-efectivo').value) || 0;
+    const digital = parseFloat(document.getElementById('rc-digital').value) || 0;
+    const dif = (efectivo + digital) - saldo.total;
+    document.getElementById('rc-diferencia').textContent =
+      `Sistema: ${formatPeso(saldo.total)} · Real: ${formatPeso(efectivo + digital)} · Ajuste: ${dif >= 0 ? '+' : ''}${formatPeso(dif)}`;
+  };
+  document.getElementById('rc-efectivo').oninput = actualizar;
+  document.getElementById('rc-digital').oninput = actualizar;
+  actualizar();
+  abrirModal('modal-regularizar-caja');
+}
+
+async function confirmarRegularizacionCaja() {
+  const efectivoReal = parseFloat(document.getElementById('rc-efectivo').value);
+  const digitalReal = parseFloat(document.getElementById('rc-digital').value);
+  if (!Number.isFinite(efectivoReal) || !Number.isFinite(digitalReal) || efectivoReal < 0 || digitalReal < 0) {
+    toast('Ingresá saldos reales válidos, iguales o mayores a cero', 'error');
+    return;
+  }
+  const actual = calcularSaldo();
+  const ajustes = [
+    { medio:'efectivo', diferencia: efectivoReal - actual.efectivo },
+    { medio:'digital', diferencia: digitalReal - actual.digital }
+  ].filter(a => Math.abs(a.diferencia) > 0.001);
+  if (!ajustes.length) { toast('La caja ya coincide con los saldos reales', ''); return; }
+  if (!confirm(`Se crearán ${ajustes.length} movimiento(s) de ajuste para igualar la caja al dinero real de hoy. ¿Confirmás?`)) return;
+
+  const fecha = new Date().toISOString();
+  for (const ajuste of ajustes) {
+    const mov = {
+      fecha,
+      concepto: 'Regularización inicial contra saldo real',
+      monto: Math.abs(ajuste.diferencia),
+      tipo: ajuste.diferencia > 0 ? 'ingreso' : 'egreso',
+      medio: ajuste.medio,
+      regularizacion: true
+    };
+    const id = await saveDoc('movimientos', mov);
+    mov.id = id;
+    movimientos.unshift(mov);
+  }
+  guardarLocal();
+  cerrarModal('modal-regularizar-caja');
+  renderCaja(); renderDashboard();
+  toast('✅ Caja regularizada al saldo real de hoy', 'success');
 }
 
 // ══════════════════════════════════════════════════════════
@@ -3865,14 +4047,15 @@ async function _revertirEfectosVenta(venta, motivoPrefix) {
     const prod = productos.find(p => p.id === item.prodId);
     if (prod) {
       const stockAnterior = prod.stock||0;
-      prod.stock = stockAnterior + item.qty;
+      const unidades = unidadesDeStock(item);
+      prod.stock = stockAnterior + unidades;
       await updateDoc('productos', prod.id, { stock: prod.stock });
-      await registrarMovimientoStock(prod.id, prod.nombre, 'anulacion_venta', item.qty, stockAnterior, prod.stock, `${motivoPrefix} #${id}`, id);
+      await registrarMovimientoStock(prod.id, prod.nombre, 'anulacion_venta', unidades, stockAnterior, prod.stock, `${motivoPrefix} #${id}`, id);
     }
   }
 
   // 2. Revertir cuenta corriente si aplica
-  if (venta.clienteId) {
+  if (venta.pago === 'cuenta-corriente' && venta.clienteId) {
     await agregarMovimientoCC(
       venta.clienteId, 'anulacion', venta.total,
       new Date().toISOString(), `${motivoPrefix} #${id}`
@@ -3881,8 +4064,9 @@ async function _revertirEfectosVenta(venta, motivoPrefix) {
 
   // 3. 💰 Ajustar caja SOLO si la venta NO era cuenta corriente
   if (venta.pago !== 'cuenta-corriente') {
-    const movIdx = movimientos.findIndex(m => m.ventaId === id ||
-      (m.tipo === 'ingreso' && m.concepto && m.concepto.includes('Venta') && Math.abs((m.monto||0) - (venta.total||0)) < 1));
+    // No se busca por importe: dos ventas del mismo valor podían hacer que se
+    // eliminara el ingreso de otra venta y dejar la caja en negativo.
+    const movIdx = movimientos.findIndex(m => m.ventaId === id);
 
     if (movIdx >= 0) {
       const movOrig = movimientos[movIdx];
@@ -4021,16 +4205,17 @@ async function guardarEdicionVenta() {
     const prod = productos.find(p => p.id === item.prodId);
     if (prod) {
       const stockAnterior = prod.stock||0;
-      prod.stock = Math.max(0, stockAnterior - item.qty);
+      const unidades = unidadesDeStock(item);
+      prod.stock = Math.max(0, stockAnterior - unidades);
       await updateDoc('productos', prod.id, { stock: prod.stock });
-      await registrarMovimientoStock(prod.id, prod.nombre, 'venta', item.qty, stockAnterior, prod.stock, `Edición de venta #${id}`, id);
+      await registrarMovimientoStock(prod.id, prod.nombre, 'venta', unidades, stockAnterior, prod.stock, `Edición de venta #${id}`, id);
     }
   }
 
   const subtotal   = edicionVentaItems.reduce((a,i) => a + (i.precio||0)*(i.qty||0), 0);
   const descuento  = venta.descuento || 0; // el descuento original no se toca en esta pantalla
   const total      = Math.max(0, subtotal - descuento);
-  const ganancia   = edicionVentaItems.reduce((a,i) => a + ((i.precio||0)-(i.costoUnit||0))*(i.qty||0), 0) - descuento;
+  const ganancia   = edicionVentaItems.reduce((a,i) => a + ((i.precio||0)*(i.qty||0)) - ((i.costoUnit||0)*unidadesDeStock(i)), 0) - descuento;
   const fecha      = new Date(fechaInp + 'T12:00:00').toISOString();
 
   // 4. Aplicar los nuevos efectos de caja/CC
