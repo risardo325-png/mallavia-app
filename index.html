@@ -685,6 +685,7 @@
       </select>
       <button class="btn btn-outline" onclick="limpiarFiltrosHistorial()">Limpiar filtros</button>
       <button class="btn btn-outline" onclick="exportarVentasCSV()">⬇ Exportar CSV</button>
+      <button class="btn btn-gold" onclick="abrirCorregirGanancia()" title="Encuentra ventas donde el costo quedó mal cargado (ej. precio de la caja usado como precio de la botella) y te deja corregirlas, una por una, antes de aplicar nada">🩺 Corregir ganancia</button>
     </div>
     <div class="card" style="padding:12px 0 0; overflow:hidden;">
       <div style="display:flex; justify-content:space-between; padding:0 16px 12px; align-items:center;">
@@ -972,6 +973,27 @@
       </div>
     </div>
   </div>
+
+  <!-- MODAL: corregir ganancia (costo mal cargado en ventas históricas) -->
+  <div class="modal-overlay" id="modal-corregir-ganancia">
+    <div class="modal" style="max-width:900px;">
+      <div class="modal-header">
+        <span>🩺 Corregir ganancia</span>
+        <button class="close-btn" onclick="cerrarModal('modal-corregir-ganancia')">×</button>
+      </div>
+      <div class="modal-body">
+        <p style="font-size:12px; color:var(--text-muted); margin-top:0;">
+          Se muestran las líneas de venta donde el costo guardado es mucho más alto que el precio de venta (pérdida que no tiene sentido comercial). Casi siempre es porque en la compra se cargó el precio de la CAJA en vez del precio por botella. Se propone un costo corregido — <strong>revisalo antes de aplicar</strong>, podés editarlo a mano en cada fila. No se toca el stock ni la caja, solo el costo y la ganancia calculada de cada venta.
+        </p>
+        <div id="corregir-ganancia-resultado"></div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-outline" onclick="cerrarModal('modal-corregir-ganancia')">Cerrar</button>
+        <button class="btn btn-primary" id="btn-aplicar-correccion-ganancia" onclick="aplicarCorreccionGanancia()" style="display:none;">Aplicar correcciones</button>
+      </div>
+    </div>
+  </div>
+
 
   <!-- CLIENTES -->
   <div class="page" id="page-clientes">
@@ -1329,9 +1351,21 @@ let remitos     = []; // ✅ Estado en memoria para remitos en tiempo real
 let modoLocal   = false;
 
 const STOCK_MIN_DEFAULT = 3;
-// El stock se guarda siempre en botellas/unidades. Una "caja" vendida son
-// seis botellas: tanto el descuento de stock como el costo deben reflejarlo.
+// El stock se guarda siempre en botellas/unidades. Por defecto una "caja"
+// son 6 botellas, pero esto varía por producto (ej. cerveza en pack x4).
 const UNIDADES_POR_CAJA = 6;
+
+// ✅ FIX: antes se asumía SIEMPRE 6 unidades por "caja" para cualquier
+//    producto. Eso está bien para la mayoría de los vinos, pero rompe el
+//    stock de productos que vienen en otro tamaño de pack (ej. Cerveza
+//    Corona 0 x330 Pack x 4 — precioCaja/precio da 4, no 6). Se calcula
+//    la relación real precioCaja/precio de cada producto y solo se usa
+//    el default de 6 si esa relación no tiene sentido (0, 1, o rarísima).
+function unidadesPorCajaDeProducto(prod) {
+  if (!prod) return UNIDADES_POR_CAJA;
+  const ratio = (prod.precio > 0 && prod.precioCaja > 0) ? Math.round(prod.precioCaja / prod.precio) : 0;
+  return (ratio >= 2 && ratio <= 24) ? ratio : UNIDADES_POR_CAJA;
+}
 
 function unidadesDeStock(item) {
   const unidadesPorCaja = parseFloat(item.unidadesPorCaja) || UNIDADES_POR_CAJA;
@@ -2586,7 +2620,7 @@ function agregarAlCarrito(prodId) {
   if (prod.precioCaja && prod.precioCaja > 0) {
     _pendingProdId = prodId;
     document.getElementById('tv-nombre').textContent = prod.nombre;
-    document.getElementById('tv-precios').textContent = `Stock: ${prod.stock} botellas (${Math.floor((prod.stock || 0) / UNIDADES_POR_CAJA)} cajas completas).`;
+    document.getElementById('tv-precios').textContent = `Stock: ${prod.stock} botellas (${Math.floor((prod.stock || 0) / unidadesPorCajaDeProducto(prod))} cajas completas).`;
     document.getElementById('tv-precio-bot').textContent = formatPeso(prod.precio||0);
     document.getElementById('tv-precio-caja').textContent = formatPeso(prod.precioCaja);
     document.getElementById('tv-btn-caja').style.display = prod.precioCaja ? 'flex' : 'none';
@@ -2613,10 +2647,11 @@ function agregarItemCarrito(prodId, precio, tipoVenta) {
   if (!prod) return;
   const key = prodId + '_' + tipoVenta;
   const idx = carrito.findIndex(c => c.key === key);
+  const unidadesPorCaja = unidadesPorCajaDeProducto(prod);
   const yaReservado = carrito
     .filter(c => c.prodId === prodId)
     .reduce((total, item) => total + unidadesDeStock(item), 0);
-  const unidadesNuevaLinea = tipoVenta === 'caja' ? UNIDADES_POR_CAJA : 1;
+  const unidadesNuevaLinea = tipoVenta === 'caja' ? unidadesPorCaja : 1;
   if (yaReservado + unidadesNuevaLinea > (prod.stock || 0)) {
     toast(`Stock insuficiente: quedan ${prod.stock || 0} botellas`, 'error');
     return;
@@ -2624,7 +2659,7 @@ function agregarItemCarrito(prodId, precio, tipoVenta) {
   if (idx >= 0) {
     carrito[idx].qty++;
   } else {
-    carrito.push({ key, prodId, nombre: prod.nombre + (tipoVenta==='caja'?' (Caja)':''), precio, qty:1, tipoVenta, unidadesPorCaja: UNIDADES_POR_CAJA, costoUnit: prod.costo||0, costoEsCaja:false });
+    carrito.push({ key, prodId, nombre: prod.nombre + (tipoVenta==='caja'?' (Caja)':''), precio, qty:1, tipoVenta, unidadesPorCaja, costoUnit: prod.costo||0, costoEsCaja:false });
   }
   renderCarrito();
   toast(`${prod.nombre} (${tipoVenta}) agregado`);
@@ -3685,6 +3720,146 @@ async function confirmarRegularizacionCaja() {
 }
 
 // ══════════════════════════════════════════════════════════
+// 🩺 CORREGIR GANANCIA
+// Encuentra líneas de venta donde el costo guardado es absurdamente alto
+// respecto al precio de venta (una pérdida que no tiene sentido comercial
+// — perder varias veces lo que se cobró). Casi siempre es porque en la
+// compra se cargó el precio de la CAJA en una línea de botella, o al
+// revés. Se propone un costo corregido usando el tamaño real de caja de
+// ese producto, pero SIEMPRE se muestra antes para revisar/editar — no
+// se aplica nada sin confirmación. No toca stock ni caja, solo el costo
+// y la ganancia calculada de cada venta afectada.
+// ══════════════════════════════════════════════════════════
+let _correccionesGananciaPendientes = [];
+
+function abrirCorregirGanancia() {
+  const filas = [];
+
+  for (const v of ventas) {
+    if (v.estado === 'anulada') continue;
+    for (let i = 0; i < (v.items||[]).length; i++) {
+      const item = v.items[i];
+      const precio = parseFloat(item.precio) || 0;
+      const costo  = parseFloat(item.costoUnit) || 0;
+      if (precio <= 0 || costo <= 0) continue;      // venta a $0 (autoconsumo/regalo) — no se audita
+      if (costo <= precio * 1.8) continue;           // costo razonable, no se toca
+
+      const prod = productos.find(p => p.id === item.prodId);
+      const unidadesCaja = unidadesPorCajaDeProducto(prod);
+      // Propuesta más probable: el costo actual dividido por el tamaño
+      // real de caja de ese producto. Si eso no da algo razonable, se
+      // propone el costo actual del producto en Stock como referencia.
+      const propuestaPorCaja = costo / unidadesCaja;
+      const propuesta = (propuestaPorCaja > 0 && propuestaPorCaja < costo) ? propuestaPorCaja : (prod?.costo || 0);
+
+      filas.push({
+        ventaId: v.id, itemIndex: i, venta: v, item,
+        producto: prod, precio, costoActual: costo,
+        costoPropuesto: Math.round(propuesta)
+      });
+    }
+  }
+
+  const cont = document.getElementById('corregir-ganancia-resultado');
+  const btnAplicar = document.getElementById('btn-aplicar-correccion-ganancia');
+  if (!cont) return;
+
+  if (!filas.length) {
+    cont.innerHTML = `<p style="color:var(--success); font-weight:600;">✅ No se encontraron líneas de venta con costo desproporcionado frente al precio.</p>`;
+    btnAplicar.style.display = 'none';
+    _correccionesGananciaPendientes = [];
+    abrirModal('modal-corregir-ganancia');
+    return;
+  }
+
+  _correccionesGananciaPendientes = filas;
+
+  cont.innerHTML = `
+    <table style="width:100%; font-size:12px; border-collapse:collapse;">
+      <thead><tr style="text-align:left; border-bottom:1px solid var(--border);">
+        <th style="padding:4px;">Fecha</th>
+        <th style="padding:4px;">Cliente</th>
+        <th style="padding:4px;">Producto</th>
+        <th style="padding:4px; text-align:right;">Cant.</th>
+        <th style="padding:4px; text-align:right;">Precio venta</th>
+        <th style="padding:4px; text-align:right;">Costo actual</th>
+        <th style="padding:4px; text-align:right; width:120px;">Costo corregido</th>
+        <th style="padding:4px; text-align:center;">Aplicar</th>
+      </tr></thead>
+      <tbody>
+        ${filas.map((f, idx) => `
+          <tr style="border-bottom:1px solid var(--border);">
+            <td style="padding:4px;">${formatFechaCorta(f.venta.fecha)}</td>
+            <td style="padding:4px;">${f.venta.cliente||'—'}</td>
+            <td style="padding:4px;">${f.item.nombre}</td>
+            <td style="padding:4px; text-align:right;">${f.item.qty}</td>
+            <td style="padding:4px; text-align:right;">${formatPeso(f.precio)}</td>
+            <td style="padding:4px; text-align:right; color:var(--danger); font-weight:600;">${formatPeso(f.costoActual)}</td>
+            <td style="padding:4px; text-align:right;">
+              <input type="number" min="0" data-fix-idx="${idx}" value="${f.costoPropuesto}" style="width:100px; text-align:right;">
+            </td>
+            <td style="padding:4px; text-align:center;">
+              <input type="checkbox" data-fix-check="${idx}" checked>
+            </td>
+          </tr>`).join('')}
+      </tbody>
+    </table>
+    <p style="font-size:11px; color:var(--text-muted); margin-top:8px;">${filas.length} línea(s) encontradas. Destildá las que no quieras corregir, o editá el número si el costo corregido propuesto no es el correcto.</p>
+  `;
+  btnAplicar.style.display = '';
+  abrirModal('modal-corregir-ganancia');
+}
+
+async function aplicarCorreccionGanancia() {
+  const filas = _correccionesGananciaPendientes;
+  if (!filas.length) return;
+
+  const seleccionadas = [];
+  filas.forEach((f, idx) => {
+    const chk = document.querySelector(`[data-fix-check="${idx}"]`);
+    const inp = document.querySelector(`[data-fix-idx="${idx}"]`);
+    if (chk && chk.checked && inp) {
+      const nuevoCosto = parseFloat(inp.value);
+      if (Number.isFinite(nuevoCosto) && nuevoCosto >= 0) {
+        seleccionadas.push({ ...f, costoCorregido: nuevoCosto });
+      }
+    }
+  });
+
+  if (!seleccionadas.length) { toast('No seleccionaste ninguna línea para corregir', 'error'); return; }
+
+  if (!confirm(`Se van a corregir ${seleccionadas.length} línea(s) de venta. Esto ajusta el costo y la ganancia calculada de esas ventas — no toca el stock ni la caja. ¿Confirmás?`)) return;
+
+  // Agrupar por venta: una misma venta puede tener más de una línea a corregir
+  const porVenta = {};
+  for (const s of seleccionadas) {
+    if (!porVenta[s.ventaId]) porVenta[s.ventaId] = s.venta;
+    porVenta[s.ventaId].items[s.itemIndex].costoUnit = s.costoCorregido;
+    porVenta[s.ventaId].items[s.itemIndex].costoEsCaja = false; // ya corregido, no se vuelve a tocar con el heurístico
+  }
+
+  let corregidas = 0, errores = 0;
+  for (const ventaId of Object.keys(porVenta)) {
+    const venta = porVenta[ventaId];
+    try {
+      const nuevaGanancia = calcularGananciaVenta(venta);
+      await updateDoc('ventas', ventaId, { items: venta.items, ganancia: nuevaGanancia });
+      venta.ganancia = nuevaGanancia;
+      corregidas++;
+    } catch (e) {
+      console.error('[Corregir ganancia] Error en venta', ventaId, e);
+      errores++;
+    }
+  }
+
+  guardarLocal();
+  cerrarModal('modal-corregir-ganancia');
+  renderHistorial();
+  renderDashboard();
+  toast(`✅ ${corregidas} venta(s) corregida(s)` + (errores ? `, ${errores} con error (ver consola)` : ''), 'success');
+}
+
+// ══════════════════════════════════════════════════════════
 // ✅ APERTURA / CIERRE DE CAJA
 // El "período actual" es todo lo que pasó desde el último cierre
 // registrado (o desde el principio, si nunca se cerró caja).
@@ -4128,13 +4303,25 @@ async function eliminarMovimientoCCDeVenta(clienteId, ventaId) {
 async function anularVenta(id) {
   const venta = ventas.find(v => v.id === id);
   if (!venta) { toast('Venta no encontrada', 'error'); return; }
-  const itemsText = (venta.items||[]).map(i => `${i.qty}x ${i.nombre}`).join(', ');
-  if (!confirm(`¿Eliminar esta venta por completo?\n\nCliente: ${venta.cliente||'Sin nombre'}\nTotal: ${formatPeso(venta.total||0)}\nProductos: ${itemsText}\n\nSe restaurará el stock, se quitará el movimiento de caja/cuenta corriente y se eliminará la venta. Esta acción no se puede deshacer.`)) return;
+  if (venta.estado === 'anulada') { toast('Esta venta ya está anulada', 'error'); return; }
 
-  await _revertirEfectosVenta(venta, 'Eliminación de venta', { borrarPorCompleto:true });
-  await eliminarMovimientosStockDeVenta(id);
-  await deleteDoc('ventas', id);
-  ventas = ventas.filter(v => v.id !== id);
+  const itemsText = (venta.items||[]).map(i => `${i.qty}x ${i.nombre}`).join(', ');
+  if (!confirm(`¿Anular esta venta?\n\nCliente: ${venta.cliente||'Sin nombre'}\nTotal: ${formatPeso(venta.total||0)}\nProductos: ${itemsText}\n\n⚠ Se restaurará el stock y se ajustará la caja. La venta queda en el historial marcada como ANULADA (no se borra).`)) return;
+  const motivo = prompt('Motivo de la anulación (opcional, pero recomendado):', '') || '';
+
+  // ✅ FIX CRÍTICO: acá antes se estaba borrando la venta por completo
+  // (deleteDoc + splice del array), lo cual va en contra del principio
+  // central del proyecto de NUNCA destruir historial — una venta errónea
+  // se anula, no se borra. Se restaura el comportamiento correcto, pero
+  // conservando la mejora real que sí valía la pena (revertir stock/caja/
+  // cuenta corriente buscando por ventaId en vez de por monto, que era
+  // más frágil con ventas de igual importe).
+  await _revertirEfectosVenta(venta, `Anulación venta${motivo?': '+motivo:''}`);
+
+  const dataAnulacion = { estado: 'anulada', motivoAnulacion: motivo, fechaAnulacion: new Date().toISOString() };
+  await updateDoc('ventas', id, dataAnulacion);
+  const idx = ventas.findIndex(v => v.id === id);
+  if (idx >= 0) ventas[idx] = { ...ventas[idx], ...dataAnulacion };
   guardarLocal();
 
   // Refrescar UI
@@ -4148,7 +4335,7 @@ async function anularVenta(id) {
     await verDetalleCliente(clienteSeleccionadoId);
   }
 
-  toast('✅ Venta eliminada por completo — stock y caja restaurados', 'success');
+  toast('✕ Venta anulada — stock restaurado, caja ajustada, y queda en el historial', 'success');
 }
 
 // ══════════════════════════════════════════════════════════
