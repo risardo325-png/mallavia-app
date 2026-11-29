@@ -306,6 +306,24 @@
   .config-form { font-size: 13px; }
   .config-note { background: var(--cream-dark); border-radius: var(--radius); padding: 12px; font-size: 12px; color: var(--text-muted); margin-bottom: 16px; line-height: 1.6; }
   .divider { border: none; border-top: 1px solid var(--border); margin: 16px 0; }
+
+  /* ── Mejoras de lectura ── */
+  body { font-size: 15px; }
+  table { font-size: 14px; }
+  .btn { font-size: 14px; padding: 10px 18px; }
+  .btn-sm { font-size: 13px; padding: 7px 12px; }
+  nav button { font-size: 14px; }
+  label { font-size: 13px; }
+  input[type="text"], input[type="number"], input[type="date"], select, textarea { font-size: 15px; }
+
+  /* ── Impresión: solo el comprobante abierto, sin menú ni botones ── */
+  @media print {
+    header, nav, main, #toast, #loginScreen, #setup-overlay, .modal-header, .modal-footer, .no-print { display: none !important; }
+    .modal-overlay { position: static !important; background: none !important; display: none !important; }
+    .modal-overlay.open { display: block !important; }
+    .modal { box-shadow: none !important; max-height: none !important; overflow: visible !important; width: 100% !important; max-width: 100% !important; }
+    body { background: white !important; }
+  }
 </style>
 </head>
 <body>
@@ -628,7 +646,7 @@
         </div>
         <hr class="divider">
         <div class="form-row">
-          <div class="form-group"><label>Total de la factura ($)</label><input type="number" id="c-total" placeholder="0"></div>
+          <div class="form-group"><label>Total de la factura ($)</label><input type="number" id="c-total" placeholder="0" oninput="this.dataset.manual = this.value ? '1' : ''"></div>
           <div class="form-group">
             <label>Forma de pago (informativo)</label>
             <select id="c-pago">
@@ -1355,6 +1373,64 @@ const STOCK_MIN_DEFAULT = 3;
 // son 6 botellas, pero esto varía por producto (ej. cerveza en pack x4).
 const UNIDADES_POR_CAJA = 6;
 
+// ══════════════════════════════════════════════════════════
+// UTILIDADES COMUNES (redondeo, fechas locales, ids, etc.)
+// ══════════════════════════════════════════════════════════
+// Redondea a centavos: evita el "0.30000000000000004" de los decimales de JS.
+function redondear(n) { return Math.round((Number(n) || 0) * 100) / 100; }
+// Para MOSTRAR un saldo: si queda un resto menor a 50 centavos se considera cero.
+function saldoVisible(n) { const r = redondear(n); return Math.abs(r) < 0.5 ? 0 : r; }
+
+// Fechas en hora LOCAL (Argentina). toISOString() usa hora UTC y después de las
+// 21:00 devolvía "mañana", mandando las ventas de la noche al día siguiente.
+function _ymd(d) {
+  return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+}
+function hoyLocal() { return _ymd(new Date()); }
+function diaLocal(iso) {
+  if (!iso) return '';
+  if (/^\d{4}-\d{2}-\d{2}$/.test(String(iso))) return String(iso);
+  const d = new Date(iso);
+  return isNaN(d) ? String(iso).slice(0, 10) : _ymd(d);
+}
+
+// Agrega un registro a una lista en memoria SOLO si todavía no está.
+// Firebase ya actualiza la lista solo apenas se guarda algo; si además se
+// agregaba a mano, la venta/movimiento quedaba duplicado en pantalla.
+function _addLocal(arr, item, alFinal) {
+  if (!item) return;
+  if (item.id && arr.some(x => x.id === item.id)) return;
+  if (alFinal) arr.push(item); else arr.unshift(item);
+}
+
+let _localSeq = 0;
+function _localId() { return 'local_' + Date.now() + '_' + (++_localSeq); }
+
+// Escapa texto escrito por el usuario antes de meterlo en el HTML.
+function esc(s) {
+  return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
+// Entiende montos escritos a la argentina: "1.234,56" -> 1234.56
+function parseMontoAR(v) {
+  let t = String(v == null ? '' : v).trim().replace(/[^\d.,-]/g, '');
+  if (!t) return 0;
+  if (t.includes(',')) t = t.replace(/\./g, '').replace(',', '.');
+  else if (/^\d{1,3}(\.\d{3})+$/.test(t)) t = t.replace(/\./g, '');
+  const n = parseFloat(t);
+  return Number.isFinite(n) ? n : 0;
+}
+
+// Evita que un doble clic registre la misma operación dos veces.
+function _unaVez(fn) {
+  let enCurso = false;
+  return async function (...args) {
+    if (enCurso) return;
+    enCurso = true;
+    try { return await fn.apply(this, args); } finally { enCurso = false; }
+  };
+}
+
 // ✅ FIX: antes se asumía SIEMPRE 6 unidades por "caja" para cualquier
 //    producto. Eso está bien para la mayoría de los vinos, pero rompe el
 //    stock de productos que vienen en otro tamaño de pack (ej. Cerveza
@@ -1577,17 +1653,17 @@ function setFechaHoy() {
   const fechaEl = document.getElementById('dash-fecha');
   if (fechaEl) fechaEl.textContent = hoy.toLocaleDateString('es-AR', opts);
   const cFecha = document.getElementById('c-fecha');
-  if (cFecha) cFecha.valueAsDate = hoy;
+  if (cFecha) cFecha.value = hoyLocal();
   const mFecha = document.getElementById('mov-fecha');
-  if (mFecha) mFecha.valueAsDate = hoy;
+  if (mFecha) mFecha.value = hoyLocal();
   const desde = new Date(hoy); desde.setDate(1);
   const hDesde = document.getElementById('h-desde');
   const hHasta = document.getElementById('h-hasta');
-  if (hDesde) hDesde.value = desde.toISOString().slice(0,10);
-  if (hHasta) hHasta.value = hoy.toISOString().slice(0,10);
+  if (hDesde) hDesde.value = _ymd(desde);
+  if (hHasta) hHasta.value = _ymd(hoy);
   // Fecha default en venta rápida
   const vFecha = document.getElementById('venta-fecha');
-  if (vFecha) vFecha.value = hoy.toISOString().slice(0,10);
+  if (vFecha) vFecha.value = _ymd(hoy);
 }
 
 // ══════════════════════════════════════════════════════════
@@ -1769,11 +1845,11 @@ async function saveDoc(col, data, id=null) {
       toast(msg, 'error');
       // Fallback: generar ID local (el dato queda solo en este dispositivo
       // hasta que vuelva la conexión — NO está respaldado en la nube)
-      return id || ('local_' + Date.now());
+      return id || (_localId());
     }
   }
   // Modo local
-  return id || ('local_' + Date.now());
+  return id || (_localId());
 }
 
 async function updateDoc(col, id, data) {
@@ -1829,7 +1905,7 @@ async function registrarMovimientoStock(prodId, prodNombre, tipo, cantidad, stoc
   try {
     const id = await saveDoc('stock_movimientos', mov);
     mov.id = id;
-    stockMovimientos.unshift(mov);
+    _addLocal(stockMovimientos, mov);
   } catch(e) {
     console.error('[Stock] No se pudo registrar el movimiento de stock (la operación principal sí se guardó):', e);
   }
@@ -2151,7 +2227,7 @@ async function sincronizarCatalogoAgosto2026() {
         imagen: item.imagen || ''
       };
       const newId = await saveDoc('productos', nuevo);
-      productos.push({ id:newId, ...nuevo });
+      _addLocal(productos, { id:newId, ...nuevo }, true);
       creados++;
     }
   }
@@ -2199,7 +2275,7 @@ async function precargarCatalogo() {
   try {
     await batch.commit();
     productos = nuevos;
-    productos.sort((a, b) => a.nombre.localeCompare(b.nombre));
+    productos.sort((a, b) => (a.nombre||'').localeCompare(b.nombre||''));
     guardarLocal();
     console.log('[Firebase] Catálogo precargado:', productos.length, 'productos');
     toast('✅ Catálogo de ' + productos.length + ' vinos cargado', 'success');
@@ -2269,11 +2345,11 @@ function showPage(p) {
 // DASHBOARD
 // ══════════════════════════════════════════════════════════
 function renderDashboard() {
-  const hoy = new Date().toISOString().slice(0,10);
+  const hoy = hoyLocal();
   const mes = hoy.slice(0,7);
   // Las ventas anuladas se conservan por auditoría, pero no son ingresos ni ganancia.
-  const ventasHoy = ventas.filter(v => v.estado !== 'anulada' && (v.fecha||'').startsWith(hoy));
-  const ventasMes = ventas.filter(v => v.estado !== 'anulada' && (v.fecha||'').startsWith(mes));
+  const ventasHoy = ventas.filter(v => v.estado !== 'anulada' && diaLocal(v.fecha).startsWith(hoy));
+  const ventasMes = ventas.filter(v => v.estado !== 'anulada' && diaLocal(v.fecha).startsWith(mes));
   const totalHoy = ventasHoy.reduce((a,v) => a+(v.total||0), 0);
   const totalMes = ventasMes.reduce((a,v) => a+(v.total||0), 0);
 
@@ -2286,10 +2362,11 @@ function renderDashboard() {
   document.getElementById('dash-ventas-mes').textContent     = formatPeso(totalMes);
   document.getElementById('dash-ventas-mes-cnt').textContent = `${ventasMes.length} transacciones`;
   document.getElementById('dash-ganancia-hoy').textContent   = formatPeso(gananciaHoy);
+  document.getElementById('dash-ganancia-hoy').style.color = gananciaHoy < 0 ? 'var(--danger)' : '';
   document.getElementById('dash-ganancia-mes-sub').textContent = `este mes: ${formatPeso(gananciaMes)}`;
-  document.getElementById('dash-productos').textContent      = productos.length;
+  document.getElementById('dash-productos').textContent      = productos.filter(p => p.activo !== false).length;
 
-  const criticos = productos.filter(p => (p.stock||0) <= (p.stockMin||STOCK_MIN_DEFAULT));
+  const criticos = productos.filter(p => p.activo !== false && (p.stock||0) <= (p.stockMin||STOCK_MIN_DEFAULT));
   document.getElementById('dash-stock-bajo').textContent = `${criticos.length} con stock bajo`;
 
   const saldo = calcularSaldo();
@@ -2326,7 +2403,7 @@ function renderDashboard() {
     ventasMes.forEach(v => {
       (v.items||[]).forEach(i => {
         const key = i.nombre || i.prodId;
-        prodCount[key] = (prodCount[key]||0) + i.qty;
+        prodCount[key] = (prodCount[key]||0) + unidadesDeStock(i);
       });
     });
     const sorted = Object.entries(prodCount).sort((a,b) => b[1]-a[1]).slice(0,6);
@@ -2424,7 +2501,7 @@ function _descargarCSV(filas, nombreArchivo) {
 
 function exportarVentasCSV() {
   const filas = ventas.map(v => ({
-    Fecha: (v.fecha||'').slice(0,10),
+    Fecha: diaLocal(v.fecha),
     Cliente: v.cliente||'',
     Productos: (v.items||[]).map(i=>`${i.qty}x ${i.nombre}`).join(' | '),
     Subtotal: v.subtotal||v.total||0,
@@ -2435,19 +2512,19 @@ function exportarVentasCSV() {
     Estado: v.estado==='anulada' ? 'ANULADA' : 'Válida',
     Motivo_anulacion: v.motivoAnulacion||''
   }));
-  _descargarCSV(filas, `mallavia_ventas_${new Date().toISOString().slice(0,10)}.csv`);
+  _descargarCSV(filas, `mallavia_ventas_${hoyLocal()}.csv`);
 }
 
 function exportarComprasCSV() {
   const filas = compras.map(c => ({
-    Fecha: (c.fecha||'').slice(0,10),
+    Fecha: diaLocal(c.fecha),
     Proveedor: c.proveedor||'',
     Remito: c.remito||'',
     Productos: (c.items||[]).map(i=>`${i.qty}x ${i.nombre}`).join(' | '),
     Total: c.total||0,
     Pago: c.pago||''
   }));
-  _descargarCSV(filas, `mallavia_compras_${new Date().toISOString().slice(0,10)}.csv`);
+  _descargarCSV(filas, `mallavia_compras_${hoyLocal()}.csv`);
 }
 
 function exportarStockCSV() {
@@ -2465,7 +2542,7 @@ function exportarStockCSV() {
     Proveedor_habitual: p.proveedorHabitual||'',
     Estado: p.activo===false ? 'Desactivado' : 'Activo'
   }));
-  _descargarCSV(filas, `mallavia_stock_${new Date().toISOString().slice(0,10)}.csv`);
+  _descargarCSV(filas, `mallavia_stock_${hoyLocal()}.csv`);
 }
 
 function exportarClientesCSV() {
@@ -2477,18 +2554,18 @@ function exportarClientesCSV() {
       Cantidad_movimientos_CC: cc ? (cc.movimientos||[]).length : 0
     };
   });
-  _descargarCSV(filas, `mallavia_clientes_${new Date().toISOString().slice(0,10)}.csv`);
+  _descargarCSV(filas, `mallavia_clientes_${hoyLocal()}.csv`);
 }
 
 function exportarCajaCSV() {
   const filas = movimientos.map(m => ({
-    Fecha: (m.fecha||'').slice(0,10),
+    Fecha: diaLocal(m.fecha),
     Tipo: m.tipo||'',
     Concepto: m.concepto||'',
     Monto: m.monto||0,
     Medio: m.medio||''
   }));
-  _descargarCSV(filas, `mallavia_caja_${new Date().toISOString().slice(0,10)}.csv`);
+  _descargarCSV(filas, `mallavia_caja_${hoyLocal()}.csv`);
 }
 
 function renderBusquedaGlobal() {
@@ -2507,14 +2584,14 @@ function renderBusquedaGlobal() {
 
   const clis = clientes.filter(c => (c.nombre||'').toLowerCase().includes(q)).slice(0,5);
   if (clis.length) secciones.push({ titulo:'👥 Clientes', items: clis.map(c => {
-    const saldo = cuentasCorrientes[c.id]?.saldo || 0;
+    const saldo = saldoVisible(cuentasCorrientes[c.id]?.saldo || 0);
     return { label: c.nombre, sub: saldo>0 ? `Debe ${formatPeso(saldo)}` : 'Sin deuda',
       onclick: `showPage('clientes'); verDetalleCliente('${c.id}'); cerrarBusquedaGlobal();` };
   }) });
 
   const provs = proveedores.filter(p => (p.nombre||'').toLowerCase().includes(q)).slice(0,5);
   if (provs.length) secciones.push({ titulo:'🚚 Proveedores', items: provs.map(p => {
-    const saldo = cuentasCorrientesProv[p.id]?.saldo || 0;
+    const saldo = saldoVisible(cuentasCorrientesProv[p.id]?.saldo || 0);
     return { label: p.nombre, sub: saldo>0 ? `Le debemos ${formatPeso(saldo)}` : 'Sin deuda',
       onclick: `showPage('proveedores'); verDetalleProveedor('${p.id}'); cerrarBusquedaGlobal();` };
   }) });
@@ -2568,7 +2645,7 @@ function renderVentasGrid() {
   if (cliDl) cliDl.innerHTML = clientes.map(c => `<option value="${c.nombre}">`).join('');
 
   const filtrados = productos.filter(p => {
-    return p.activo !== false && p.nombre.toLowerCase().includes(q) && (!tipo || p.tipo === tipo);
+    return p.activo !== false && (p.nombre||'').toLowerCase().includes(q) && (!tipo || p.tipo === tipo);
   });
 
   if (!filtrados.length) {
@@ -2662,7 +2739,8 @@ function agregarItemCarrito(prodId, precio, tipoVenta) {
     carrito.push({ key, prodId, nombre: prod.nombre + (tipoVenta==='caja'?' (Caja)':''), precio, qty:1, tipoVenta, unidadesPorCaja, costoUnit: prod.costo||0, costoEsCaja:false });
   }
   renderCarrito();
-  toast(`${prod.nombre} (${tipoVenta}) agregado`);
+  const costoRaro = (prod.precio||0) > 0 && (prod.costo||0) > (prod.precio||0);
+  toast(costoRaro ? `⚠ ${prod.nombre}: el costo cargado (${formatPeso(prod.costo)}) es mayor al precio de venta. Revisalo en Stock.` : `${prod.nombre} (${tipoVenta}) agregado`, costoRaro ? 'error' : '');
 }
 
 // ✅ Calcula subtotal, descuento (en % o $) y total final del carrito
@@ -2672,6 +2750,7 @@ function calcularTotalConDescuento() {
   const descTipo  = document.getElementById('venta-descuento-tipo')?.value || 'pct';
   let descuentoMonto = descTipo === 'pct' ? subtotal * (descValor/100) : descValor;
   descuentoMonto = Math.max(0, Math.min(descuentoMonto, subtotal)); // nunca negativo ni mayor al subtotal
+  descuentoMonto = Math.round(descuentoMonto * 100) / 100; // redondeo a centavos
   const total = subtotal - descuentoMonto;
   return { subtotal, descuentoMonto, total };
 }
@@ -2771,6 +2850,7 @@ async function procesarVenta() {
   if (!carrito.length) return;
   const cliente = document.getElementById('venta-cliente').value.trim();
   const pago    = document.getElementById('venta-pago').value;
+  if (pago === 'cuenta-corriente' && !cliente) { toast('Para vender en cuenta corriente escribí el nombre del cliente', 'error'); return; }
   const { subtotal, descuentoMonto, total } = calcularTotalConDescuento();
   // El descuento sale directo de la ganancia (el costo de cada botella no cambia)
   const gananciaTotal = carrito.reduce((a,c) => a + (c.precio * c.qty) - (costoUnitarioParaGanancia(c) * unidadesDeStock(c)), 0) - descuentoMonto;
@@ -2795,7 +2875,7 @@ async function procesarVenta() {
 
   const id = await saveDoc('ventas', venta);
   venta.id = id;
-  ventas.unshift(venta);
+  _addLocal(ventas, venta);
 
   // Actualizar stock (con log de movimiento)
   for (const item of carrito) {
@@ -2819,7 +2899,7 @@ async function procesarVenta() {
     const mov = { fecha, concepto:`Venta a ${cliente||'cliente'}`, monto:total, tipo:'ingreso', medio:pago, ventaId:id };
     const mid = await saveDoc('movimientos', mov);
     mov.id = mid;
-    movimientos.unshift(mov);
+    _addLocal(movimientos, mov);
   }
 
   guardarLocal();
@@ -2831,15 +2911,15 @@ async function procesarVenta() {
 }
 
 function mostrarComprobante(venta) {
-  const gananciaLine = (venta.ganancia && venta.ganancia > 0)
-    ? `<div style="font-size:12px; color:var(--success); margin-top:4px;">Ganancia: ${formatPeso(venta.ganancia)}</div>` : '';
+  const gananciaLine = venta.ganancia
+    ? `<div class="no-print" style="font-size:12px; color:${venta.ganancia<0?'var(--danger)':'var(--success)'}; margin-top:4px;">Ganancia (solo para vos, no se imprime): ${formatPeso(venta.ganancia)}</div>` : '';
   const html = `
     <div class="comprobante">
       <div class="comprobante-header">
         <div class="comprobante-brand">Mallaviá</div>
         <div class="comprobante-sub">Vinos Seleccionados · Argentina</div>
         <div style="font-size:12px; color:var(--text-muted); margin-top:8px;">${formatFechaLarga(venta.fecha)}</div>
-        ${venta.cliente?`<div style="font-size:13px; margin-top:6px;"><strong>Cliente:</strong> ${venta.cliente}</div>`:''}
+        ${venta.cliente?`<div style="font-size:13px; margin-top:6px;"><strong>Cliente:</strong> ${esc(venta.cliente)}</div>`:''}
       </div>
       <div class="comprobante-items">
         <table>
@@ -2870,7 +2950,7 @@ function renderStock() {
   const q    = (document.getElementById('stock-search')?.value||'').toLowerCase();
   const tipo = document.getElementById('stock-tipo')?.value||'';
   const sort = document.getElementById('stock-sort')?.value||'bodega';
-  let filtrados = productos.filter(p => p.nombre.toLowerCase().includes(q) && (!tipo || p.tipo===tipo));
+  let filtrados = productos.filter(p => (p.nombre||'').toLowerCase().includes(q) && (!tipo || p.tipo===tipo));
   
   // Sorting
   switch(sort) {
@@ -2878,12 +2958,12 @@ function renderStock() {
     case 'stock-desc': filtrados.sort((a,b) => (b.stock||0)-(a.stock||0)); break;
     case 'precio-asc': filtrados.sort((a,b) => (a.precio||0)-(b.precio||0)); break;
     case 'precio-desc':filtrados.sort((a,b) => (b.precio||0)-(a.precio||0)); break;
-    case 'nombre':      filtrados.sort((a,b) => a.nombre.localeCompare(b.nombre)); break;
+    case 'nombre':      filtrados.sort((a,b) => (a.nombre||'').localeCompare(b.nombre||'')); break;
     // ✅ "Bodega/Marca" agrupa todos los de la misma bodega juntos
     //    (ej. todos los Nicasia, todos los Trumpeter) y alfabético adentro.
     default: filtrados.sort((a,b) => {
       const bc = (a.bodega||'zzz').localeCompare(b.bodega||'zzz');
-      return bc !== 0 ? bc : a.nombre.localeCompare(b.nombre);
+      return bc !== 0 ? bc : (a.nombre||'').localeCompare(b.nombre||'');
     });
   }
   
@@ -2905,11 +2985,11 @@ function renderStock() {
       const min   = p.stockMin||STOCK_MIN_DEFAULT;
       const badge = stk===0 ? 'badge-out' : stk<=min ? 'badge-low' : 'badge-ok';
       const label = stk===0 ? 'Sin stock' : stk<=min ? 'Stock bajo' : 'OK';
-      const safeName = p.nombre.replace(/'/g,"\\'").replace(/"/g,'&quot;');
+      const safeName = (p.nombre||'').replace(/'/g,"\\'").replace(/"/g,'&quot;');
       const rowStyle = stk===0 ? 'style="opacity:0.5; background:var(--danger-bg);"' : stk<=min ? 'style="background:#fffbe6;"' : '';
       const thumb = p.imagen ? `<img src="${p.imagen}" alt="" style="width:28px;height:28px;object-fit:contain;border-radius:4px;vertical-align:middle;margin-right:6px;" onerror="this.style.display='none'">` : '';
       const inactivo = p.activo === false;
-      return header + `<tr ${rowStyle}${inactivo?' style="opacity:0.45;"':''}>
+      return header + `<tr ${inactivo ? 'style="opacity:0.45;"' : rowStyle}>
         <td>${thumb}<strong>${p.nombre}</strong>${inactivo?' <span class="badge badge-out">Desactivado</span>':''}${p.codigo?`<br><span style="font-size:10px;color:var(--text-muted);">Cód: ${p.codigo}</span>`:''}${p.proveedorHabitual?`<br><span style="font-size:10px;color:var(--text-muted);">Prov: ${p.proveedorHabitual}</span>`:''}</td>
         <td><span class="badge badge-wine">${p.tipo||'-'}</span></td>
         <td style="color:var(--text-muted)">${p.bodega||'-'}</td>
@@ -2998,6 +3078,9 @@ async function guardarProducto() {
   // ✅ FIX #3: parseFloat en lugar de parseInt para evitar pérdida de decimales
   const stock  = parseFloat(document.getElementById('prod-stock').value)||0;
   if (!precio) { toast('Completá el precio','error'); return; }
+  const costoIngresado = parseFloat(document.getElementById('prod-costo').value)||0;
+  if (costoIngresado > 0 && costoIngresado >= precio &&
+      !confirm(`El costo (${formatPeso(costoIngresado)}) es igual o mayor al precio de venta de una botella (${formatPeso(precio)}).\n\nEl "Precio Compra" tiene que ser lo que cuesta UNA botella, no la caja entera. Si lo dejás así, las ventas de este vino van a dar ganancia negativa.\n\n¿Guardar igual?`)) return;
 
   const data = {
     nombre,
@@ -3023,8 +3106,8 @@ async function guardarProducto() {
   } else {
     data.stock = stock;
     const newId = await saveDoc('productos', data);
-    productos.push({ id:newId, ...data });
-    productos.sort((a,b) => a.nombre.localeCompare(b.nombre));
+    _addLocal(productos, { id:newId, ...data }, true);
+    productos.sort((a,b) => (a.nombre||'').localeCompare(b.nombre||''));
     if (stock > 0) {
       await registrarMovimientoStock(newId, nombre, 'ajuste_positivo', stock, 0, stock, 'Alta de producto nuevo');
     }
@@ -3047,7 +3130,9 @@ function abrirAjuste(id, nombre, actual) {
 
 async function confirmarAjuste() {
   const id     = document.getElementById('ajuste-id').value;
-  const qty    = parseFloat(document.getElementById('ajuste-qty').value)||0;
+  const qtyRaw = document.getElementById('ajuste-qty').value;
+  const qty    = Math.max(0, parseFloat(qtyRaw));
+  if (qtyRaw === '' || !Number.isFinite(qty)) { toast('Ingresá el nuevo stock (0 o más)','error'); return; }
   const motivo = document.getElementById('ajuste-motivo').value.trim();
   const p = productos.find(x => x.id===id);
   const stockAnterior = p ? (p.stock||0) : 0;
@@ -3160,7 +3245,7 @@ function importarExcel(input) {
         if (!cn || !cp) { toast('No se encontraron columnas de nombre/precio','error'); return; }
         filas = data.map(row => {
           const nombre = String(row[cn]||'').trim();
-          const precio = parseFloat(String(row[cp]||'0').replace(/[^\d.]/g,''))||0;
+          const precio = parseMontoAR(row[cp]);
           if (!nombre || !precio || nombre.toLowerCase()==='total') return null;
           return { nombre, precio, costo:cco?parseFloat(row[cco])||0:0,
             stock:cst?parseFloat(row[cst])||0:0, tipo:adivinarTipo(nombre),
@@ -3178,14 +3263,18 @@ function importarExcel(input) {
           //    un Excel importado (la columna de stock del proveedor no es
           //    la fuente de verdad de lo que tenemos nosotros en depósito).
           //    Solo se actualizan precio/costo/tipo/bodega/varietal.
-          const { stock, ...filaSinStock } = fila;
-          await updateDoc('productos', ex.id, filaSinStock);
-          Object.assign(ex, filaSinStock);
+          // Solo se actualizan precios, y el costo si el Excel trae uno razonable.
+          // Antes se pisaban tipo, bodega, varietal y costo con valores vacíos o adivinados.
+          const cambios = {};
+          if (fila.precio > 0) cambios.precio = fila.precio;
+          if (fila.precioCaja > 0) cambios.precioCaja = fila.precioCaja;
+          if (fila.costo > 0 && fila.costo < (cambios.precio || ex.precio || Infinity)) cambios.costo = fila.costo;
+          if (Object.keys(cambios).length) { await updateDoc('productos', ex.id, cambios); Object.assign(ex, cambios); }
           actualizados++;
         }
-        else { const id = await saveDoc('productos', fila); productos.push({id,...fila}); nuevos++; }
+        else { if (fila.costo >= fila.precio) fila.costo = 0; const id = await saveDoc('productos', fila); _addLocal(productos, {id,...fila}, true); nuevos++; }
       }
-      productos.sort((a,b) => a.nombre.localeCompare(b.nombre));
+      productos.sort((a,b) => (a.nombre||'').localeCompare(b.nombre||''));
       guardarLocal(); renderStock(); renderVentasGrid();
       toast('✅ Importado: '+nuevos+' nuevos, '+actualizados+' actualizados (el stock de los ya existentes no se tocó — usá "⚖ Ajustar stock" si hace falta corregirlo)', 'success');
       input.value = '';
@@ -3253,12 +3342,17 @@ function renderLineasCompra() {
         <option value="">Seleccionar producto</option>
         ${productos.map(p => `<option value="${p.id}" ${l.prodId===p.id?'selected':''}>${p.nombre}</option>`).join('')}
       </select>
-      <input type="number" placeholder="Cant." value="${l.qty}" min="1" onchange="lineasCompra[${i}].qty=parseFloat(this.value)||1; actualizarSubtotalCompra()" style="font-size:12px;">
+      <input type="number" placeholder="Botellas" title="Cantidad en BOTELLAS (no en cajas)" value="${l.qty}" min="1" onchange="lineasCompra[${i}].qty=parseFloat(this.value)||1; actualizarSubtotalCompra()" style="font-size:12px;">
        <input type="number" placeholder="Costo por botella" title="Ingresá el costo de UNA botella/unidad, no el total de la caja" value="${l.precio||''}" onchange="lineasCompra[${i}].precio=parseFloat(this.value)||0; actualizarSubtotalCompra()" style="font-size:12px;">
       <span style="font-size:11px; color:var(--text-muted); text-align:right;">${l.precio && l.qty ? formatPeso(l.precio * l.qty) : ''}</span>
       <button class="btn btn-danger btn-sm" onclick="lineasCompra.splice(${i},1); renderLineasCompra()">✕</button>
     </div>`).join('');
   actualizarSubtotalCompra();
+}
+
+function resetTotalCompra() {
+  const t = document.getElementById('c-total');
+  if (t) { t.value = ''; delete t.dataset.manual; }
 }
 
 function actualizarSubtotalCompra() {
@@ -3268,7 +3362,7 @@ function actualizarSubtotalCompra() {
   el.textContent = sub > 0 ? `Subtotal: ${formatPeso(sub)}` : '';
   // Auto-fill total
   const totalEl = document.getElementById('c-total');
-  if (totalEl && !totalEl.value && sub > 0) totalEl.value = sub;
+  if (totalEl && !totalEl.dataset.manual) totalEl.value = sub > 0 ? redondear(sub) : '';
 }
 
 function autocompletarProveedor() {
@@ -3292,7 +3386,7 @@ function buscarPorRemito() {
   
   // Cargar toda la info del remito encontrado
   document.getElementById('c-proveedor').value = encontrado.proveedor || '';
-  document.getElementById('c-total').value = '';
+  resetTotalCompra();
   lineasCompra = (encontrado.items||[]).map(i => ({prodId:i.prodId, qty:i.qty, precio:i.precio}));
   renderLineasCompra();
   toast(`📋 Remito ${nro} encontrado — ${encontrado.proveedor} — ${lineasCompra.length} productos cargados`, 'success');
@@ -3302,8 +3396,8 @@ function buscarPorRemito() {
 async function registrarCompra() {
   const proveedor = document.getElementById('c-proveedor').value.trim();
   const remito    = document.getElementById('c-remito')?.value.trim()||'';
-  const fecha     = document.getElementById('c-fecha').value || new Date().toISOString().slice(0,10);
-  const total     = parseFloat(document.getElementById('c-total').value)||0;
+  const fecha     = document.getElementById('c-fecha').value || hoyLocal();
+  let   total     = parseFloat(document.getElementById('c-total').value)||0;
   const pago      = document.getElementById('c-pago').value;
   const notas     = document.getElementById('c-notas').value.trim();
 
@@ -3311,6 +3405,26 @@ async function registrarCompra() {
   if (!lineasCompra.length) { toast('Agregá al menos un producto','error'); return; }
   const items = lineasCompra.filter(l => l.prodId);
   if (!items.length) { toast('Seleccioná productos en las líneas','error'); return; }
+  if (items.some(l => !(l.qty > 0))) { toast('Revisá las cantidades: tienen que ser mayores a cero','error'); return; }
+
+  // ✅ Causa principal de las ventas "en negativo": se cargaba el precio de la
+  //    CAJA como si fuera el de una botella, y el costo del vino quedaba 6 veces
+  //    más alto que el precio de venta. Ahora se detecta y se pregunta.
+  let huboCorreccion = false;
+  for (const l of items) {
+    const prodL = productos.find(x => x.id === l.prodId);
+    if (!prodL || !(l.precio > 0) || !(prodL.precio > 0) || l.precio < prodL.precio) continue;
+    const upc = unidadesPorCajaDeProducto(prodL);
+    const porBotella = Math.round(l.precio / upc * 100) / 100;
+    if (confirm(`⚠ ${prodL.nombre}\n\nCargaste un costo de ${formatPeso(l.precio)} por botella, pero ese vino se vende a ${formatPeso(prodL.precio)}.\n\n¿Ese importe es el de la CAJA completa?\n\nAceptar = lo divido por ${upc} (queda ${formatPeso(porBotella)} por botella)\nCancelar = lo dejo como lo escribiste`)) {
+      l.precio = porBotella;
+      huboCorreccion = true;
+    }
+  }
+  // Si el total se había calculado solo (no lo escribieron a mano), se recalcula con los precios corregidos
+  if (huboCorreccion && !document.getElementById('c-total').dataset.manual) {
+    total = items.reduce((a, l) => a + (l.precio||0) * (l.qty||0), 0);
+  }
 
   // Auto-calculate total if not filled
   const calcTotal = total || items.reduce((a,l) => a + (l.precio||0)*(l.qty||0), 0);
@@ -3330,7 +3444,7 @@ async function registrarCompra() {
 
   const id = await saveDoc('compras', compra);
   compra.id = id;
-  compras.unshift(compra);
+  _addLocal(compras, compra);
 
   // ✅ Toda compra genera deuda en la cuenta corriente del proveedor,
   //    sin importar la forma de pago elegida acá. La caja general NO se
@@ -3382,7 +3496,7 @@ async function registrarCompra() {
   renderLineasCompra();
   document.getElementById('c-proveedor').value = '';
   document.getElementById('c-remito').value    = '';
-  document.getElementById('c-total').value     = '';
+  resetTotalCompra();
   document.getElementById('c-notas').value     = '';
   cargarCompras();
   renderStock();
@@ -3472,7 +3586,7 @@ function replicarRemito(id) {
   document.getElementById('c-proveedor').value = r.proveedor || '';
   document.getElementById('c-remito').value    = ''; // nro nuevo
   document.getElementById('c-notas').value     = r.notas || '';
-  document.getElementById('c-total').value     = '';
+  resetTotalCompra();
 
   lineasCompra = (r.items || []).map(i => ({ prodId: i.prodId, qty: i.qty, precio: i.precio || 0 }));
   renderLineasCompra();
@@ -3517,7 +3631,7 @@ function renderHistorial() {
   _poblarFiltroProductos();
 
   let filtradas = ventas.filter(v => {
-    const fecha = (v.fecha||'').slice(0,10);
+    const fecha = diaLocal(v.fecha);
     const pasaFecha = (!desde || fecha>=desde) && (!hasta || fecha<=hasta);
     const pasaPago  = !pago  || v.pago===pago;
     const pasaProd  = !prodId || (v.items||[]).some(i => i.prodId===prodId);
@@ -3549,6 +3663,11 @@ function renderHistorial() {
   document.getElementById('h-resumen').innerHTML =
     `${filtradas.length} ventas · Total: ${formatPeso(total)} · Ganancia: ${formatPeso(totalGanancia)}${resumenProd}${prodId ? ' · <em style="font-size:11px;">(la tabla muestra solo la línea de este vino en cada venta)</em>' : ''}`;
 
+  const negativas = validas.filter(v => calcularGananciaVenta(v) < 0).length;
+  if (negativas) {
+    document.getElementById('h-resumen').innerHTML += ` · <span style="color:var(--danger); font-weight:600;">⚠ ${negativas} venta${negativas>1?'s':''} con ganancia negativa</span> <button class="btn btn-outline btn-sm" style="margin-left:6px;" onclick="abrirCorregirGanancia()">Revisar costos</button>`;
+  }
+
   if (!filtradas.length) {
     tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;padding:32px; color:var(--text-muted);">No hay ventas en el período seleccionado.</td></tr>';
     return;
@@ -3569,11 +3688,11 @@ function renderHistorial() {
     return `
     <tr ${anulada?'style="opacity:0.55;"':''}>
       <td>${formatFechaCorta(v.fecha)}</td>
-      <td>${v.cliente||'—'} ${anulada?'<span class="badge badge-out" style="margin-left:4px;">ANULADA</span>':''}${v.editada && !anulada?'<span class="badge badge-wine" style="margin-left:4px;" title="Editada '+formatFechaCorta(v.fechaUltimaEdicion)+'">Editada</span>':''}</td>
+      <td>${v.cliente?esc(v.cliente):'—'} ${anulada?'<span class="badge badge-out" style="margin-left:4px;">ANULADA</span>':''}${v.editada && !anulada?'<span class="badge badge-wine" style="margin-left:4px;" title="Editada '+formatFechaCorta(v.fechaUltimaEdicion)+'">Editada</span>':''}</td>
       <td style="font-size:12px; color:var(--text-muted);">${itemsAMostrar.map(i=>`${i.qty}x ${i.nombre}`).join(', ')}${anulada && v.motivoAnulacion ? `<br><em>Motivo: ${v.motivoAnulacion}</em>`:''}</td>
       <td><span class="badge badge-wine">${v.pago||'—'}</span></td>
       <td class="text-right"><strong style="${anulada?'text-decoration:line-through;':''}">${formatPeso(totalMostrado)}</strong></td>
-      <td class="text-right" style="color:var(--success);">${gananciaMostrada ? formatPeso(gananciaMostrada) : '—'}</td>
+      <td class="text-right" style="color:${gananciaMostrada<0?'var(--danger)':'var(--success)'}; ${gananciaMostrada<0?'font-weight:600;':''}" ${gananciaMostrada<0?'title="Ganancia negativa: el costo guardado es mayor al precio vendido. Revisá el costo del vino o usá Revisar costos."':''}>${gananciaMostrada ? formatPeso(gananciaMostrada) + (gananciaMostrada<0 ? ' ⚠' : '') : '—'}</td>
       <td class="text-center" style="white-space:nowrap;">
         <button class="btn btn-outline btn-sm" onclick='mostrarComprobanteHistorial(${JSON.stringify(v).replace(/'/g,"&#39;")})'>Ver</button>
         <button class="btn btn-outline btn-sm" onclick='generarRemito(${JSON.stringify(v).replace(/'/g,"&#39;")})' style="margin-left:3px;">📄</button>
@@ -3589,8 +3708,8 @@ function mostrarComprobanteHistorial(v) { mostrarComprobante(v); }
 function limpiarFiltrosHistorial() {
   const hoy   = new Date();
   const desde = new Date(hoy); desde.setDate(1);
-  document.getElementById('h-desde').value = desde.toISOString().slice(0,10);
-  document.getElementById('h-hasta').value = hoy.toISOString().slice(0,10);
+  document.getElementById('h-desde').value = _ymd(desde);
+  document.getElementById('h-hasta').value = _ymd(hoy);
   document.getElementById('h-pago').value  = '';
   const hProd = document.getElementById('h-producto');
   if (hProd) hProd.value = '';
@@ -3608,7 +3727,7 @@ function calcularSaldo() {
     if ((m.medio||'efectivo')==='efectivo') ef += sig*monto;
     else dg += sig*monto;
   });
-  return {efectivo:ef, digital:dg, total:ef+dg};
+  return {efectivo:redondear(ef), digital:redondear(dg), total:redondear(ef+dg)};
 }
 
 function renderCaja() {
@@ -3629,7 +3748,7 @@ function renderCaja() {
   const tipoF = document.getElementById('mov-f-tipo')?.value || '';
 
   let lista = movimientos.filter(m => {
-    const fecha = (m.fecha||'').slice(0,10);
+    const fecha = diaLocal(m.fecha);
     const pasaFecha = (!desde || fecha>=desde) && (!hasta || fecha<=hasta);
     const pasaTipo  = !tipoF || m.tipo===tipoF;
     return pasaFecha && pasaTipo;
@@ -3711,7 +3830,7 @@ async function confirmarRegularizacionCaja() {
     };
     const id = await saveDoc('movimientos', mov);
     mov.id = id;
-    movimientos.unshift(mov);
+    _addLocal(movimientos, mov);
   }
   guardarLocal();
   cerrarModal('modal-regularizar-caja');
@@ -3742,20 +3861,21 @@ function abrirCorregirGanancia() {
       const precio = parseFloat(item.precio) || 0;
       const costo  = parseFloat(item.costoUnit) || 0;
       if (precio <= 0 || costo <= 0) continue;      // venta a $0 (autoconsumo/regalo) — no se audita
-      if (costo <= precio * 1.8) continue;           // costo razonable, no se toca
-
       const prod = productos.find(p => p.id === item.prodId);
       const unidadesCaja = unidadesPorCajaDeProducto(prod);
-      // Propuesta más probable: el costo actual dividido por el tamaño
-      // real de caja de ese producto. Si eso no da algo razonable, se
-      // propone el costo actual del producto en Stock como referencia.
-      const propuestaPorCaja = costo / unidadesCaja;
-      const propuesta = (propuestaPorCaja > 0 && propuestaPorCaja < costo) ? propuestaPorCaja : (prod?.costo || 0);
+      // El costo se guarda POR BOTELLA, así que se compara contra el precio por botella
+      // (si se vendió una caja, el precio de la línea es el de toda la caja).
+      const upcLinea = item.tipoVenta === 'caja' ? (parseFloat(item.unidadesPorCaja) || unidadesCaja) : 1;
+      const precioBotella = precio / upcLinea;
+      if (costo <= precioBotella) continue;          // ganancia positiva: está bien
+      // Propuesta: el costo actual dividido por el tamaño de caja, o el costo vigente del producto
+      const candidatos = [costo / unidadesCaja, prod?.costo || 0].filter(c => c > 0 && c < precioBotella);
+      const propuesta = candidatos.length ? candidatos[0] : costo;
 
       filas.push({
         ventaId: v.id, itemIndex: i, venta: v, item,
-        producto: prod, precio, costoActual: costo,
-        costoPropuesto: Math.round(propuesta)
+        producto: prod, precio, precioBotella, costoActual: costo,
+        costoPropuesto: Math.round(propuesta * 100) / 100
       });
     }
   }
@@ -3765,7 +3885,7 @@ function abrirCorregirGanancia() {
   if (!cont) return;
 
   if (!filas.length) {
-    cont.innerHTML = `<p style="color:var(--success); font-weight:600;">✅ No se encontraron líneas de venta con costo desproporcionado frente al precio.</p>`;
+    cont.innerHTML = `<p style="color:var(--success); font-weight:600;">✅ No se encontraron ventas con ganancia negativa por costo mal cargado.</p>`;
     btnAplicar.style.display = 'none';
     _correccionesGananciaPendientes = [];
     abrirModal('modal-corregir-ganancia');
@@ -3781,8 +3901,8 @@ function abrirCorregirGanancia() {
         <th style="padding:4px;">Cliente</th>
         <th style="padding:4px;">Producto</th>
         <th style="padding:4px; text-align:right;">Cant.</th>
-        <th style="padding:4px; text-align:right;">Precio venta</th>
-        <th style="padding:4px; text-align:right;">Costo actual</th>
+        <th style="padding:4px; text-align:right;">Precio venta (por botella)</th>
+        <th style="padding:4px; text-align:right;">Costo guardado (por botella)</th>
         <th style="padding:4px; text-align:right; width:120px;">Costo corregido</th>
         <th style="padding:4px; text-align:center;">Aplicar</th>
       </tr></thead>
@@ -3793,7 +3913,7 @@ function abrirCorregirGanancia() {
             <td style="padding:4px;">${f.venta.cliente||'—'}</td>
             <td style="padding:4px;">${f.item.nombre}</td>
             <td style="padding:4px; text-align:right;">${f.item.qty}</td>
-            <td style="padding:4px; text-align:right;">${formatPeso(f.precio)}</td>
+            <td style="padding:4px; text-align:right;">${formatPeso(f.precioBotella)}</td>
             <td style="padding:4px; text-align:right; color:var(--danger); font-weight:600;">${formatPeso(f.costoActual)}</td>
             <td style="padding:4px; text-align:right;">
               <input type="number" min="0" data-fix-idx="${idx}" value="${f.costoPropuesto}" style="width:100px; text-align:right;">
@@ -3952,7 +4072,7 @@ async function confirmarCierreCaja() {
   };
   const id = await saveDoc('cierres_caja', cierre);
   cierre.id = id;
-  cierresCaja.unshift(cierre);
+  _addLocal(cierresCaja, cierre);
 
   cerrarModal('modal-cierre-caja');
   renderCierreCaja();
@@ -3966,7 +4086,7 @@ function abrirEdicionMovimiento(id) {
   const m = movimientos.find(x => x.id === id);
   if (!m) { toast('Movimiento no encontrado', 'error'); return; }
   document.getElementById('em-id').value       = id;
-  document.getElementById('em-fecha').value    = (m.fecha||'').slice(0,10);
+  document.getElementById('em-fecha').value    = diaLocal(m.fecha);
   document.getElementById('em-tipo').value     = m.tipo || 'ingreso';
   document.getElementById('em-concepto').value = m.concepto || '';
   document.getElementById('em-monto').value    = m.monto || 0;
@@ -3983,7 +4103,7 @@ async function guardarEdicionMovimiento() {
   const medio    = document.getElementById('em-medio').value;
 
   if (!concepto) { toast('Completá el concepto', 'error'); return; }
-  if (!monto)    { toast('Completá el monto', 'error');    return; }
+  if (!(monto > 0))    { toast('Completá un monto mayor a cero', 'error');    return; }
   if (!fechaInp) { toast('Elegí una fecha', 'error');      return; }
 
   const fecha = new Date(fechaInp + 'T12:00:00').toISOString();
@@ -4117,12 +4237,12 @@ async function registrarMovimiento() {
   const fecha = fechaInput ? new Date(fechaInput + 'T12:00:00').toISOString() : new Date().toISOString();
 
   if (!concepto) { toast('Completá el concepto','error'); return; }
-  if (!monto)    { toast('Completá el monto','error');    return; }
+  if (!(monto > 0))    { toast('Completá un monto mayor a cero','error');    return; }
 
   const mov = { fecha, concepto, monto, tipo, medio };
   const id  = await saveDoc('movimientos', mov);
   mov.id = id;
-  movimientos.unshift(mov);
+  _addLocal(movimientos, mov);
   guardarLocal();
 
   document.getElementById('mov-concepto').value = '';
@@ -4204,7 +4324,9 @@ function resetearDatos() {
 // UTILS
 // ══════════════════════════════════════════════════════════
 function formatPeso(n) {
-  return '$' + Math.round(n||0).toLocaleString('es-AR');
+  const r = Math.round(Number(n) || 0);
+  if (r === 0) return '$0';
+  return (r < 0 ? '-' : '') + '$' + Math.abs(r).toLocaleString('es-AR');
 }
 
 function formatFechaCorta(iso) {
@@ -4277,7 +4399,7 @@ async function _revertirEfectosVenta(venta, motivoPrefix, opciones = {}) {
       };
       const mid = await saveDoc('movimientos', contraMovimiento);
       contraMovimiento.id = mid;
-      movimientos.unshift(contraMovimiento);
+      _addLocal(movimientos, contraMovimiento);
     }
   }
 }
@@ -4294,7 +4416,7 @@ async function eliminarMovimientoCCDeVenta(clienteId, ventaId) {
     !(m.tipo === 'venta' && (m.detalle || '').includes('#' + ventaId))
   );
   if (movimientosCC.length === (cc.movimientos || []).length) return;
-  const saldo = movimientosCC.reduce((acum, m) => acum + (m.tipo === 'venta' ? (m.monto || 0) : -(m.monto || 0)), 0);
+  const saldo = redondear(movimientosCC.reduce((acum, m) => acum + (m.tipo === 'venta' ? (m.monto || 0) : -(m.monto || 0)), 0));
   const actualizado = { ...cc, clienteId, saldo, movimientos: movimientosCC, updatedAt: new Date().toISOString() };
   await saveDoc('cuentas_corrientes', actualizado, clienteId);
   cuentasCorrientes[clienteId] = { ...actualizado, id: clienteId };
@@ -4351,7 +4473,7 @@ function abrirEdicionVenta(id) {
   if (v.estado === 'anulada') { toast('No se puede editar una venta anulada', 'error'); return; }
 
   document.getElementById('ev-id').value = id;
-  document.getElementById('ev-fecha').value = (v.fecha||'').slice(0,10);
+  document.getElementById('ev-fecha').value = diaLocal(v.fecha);
   document.getElementById('ev-pago').value = v.pago || 'efectivo';
   document.getElementById('ev-cliente').value = v.cliente || '';
   edicionVentaItems = (v.items||[]).map(i => ({...i}));
@@ -4381,7 +4503,7 @@ function renderEdicionVentaItems() {
   document.getElementById('ev-total').textContent = formatPeso(total);
 }
 
-function editarCantidadEdicionVenta(i, v) { edicionVentaItems[i].qty = Math.max(1, parseFloat(v)||1); renderEdicionVentaItems(); }
+function editarCantidadEdicionVenta(i, v) { edicionVentaItems[i].qty = Math.max(1, Math.round(parseFloat(v)||1)); renderEdicionVentaItems(); }
 function editarPrecioEdicionVenta(i, v)   { edicionVentaItems[i].precio = Math.max(0, parseFloat(v)||0); renderEdicionVentaItems(); }
 function quitarItemEdicionVenta(i)        { edicionVentaItems.splice(i,1); renderEdicionVentaItems(); }
 
@@ -4407,6 +4529,7 @@ async function guardarEdicionVenta() {
   if (!fechaInp) { toast('Elegí una fecha', 'error'); return; }
   const pago = document.getElementById('ev-pago').value;
   const clienteNombre = document.getElementById('ev-cliente').value.trim();
+  if (pago === 'cuenta-corriente' && !clienteNombre) { toast('Para cuenta corriente hace falta el nombre del cliente', 'error'); return; }
 
   if (!confirm('¿Guardar los cambios de esta venta?\n\nSe va a ajustar el stock y la caja para reflejar la corrección.')) return;
 
@@ -4430,7 +4553,7 @@ async function guardarEdicionVenta() {
   }
 
   const subtotal   = edicionVentaItems.reduce((a,i) => a + (i.precio||0)*(i.qty||0), 0);
-  const descuento  = venta.descuento || 0; // el descuento original no se toca en esta pantalla
+  const descuento  = Math.min(venta.descuento || 0, subtotal); // no puede superar el nuevo subtotal (evita totales/ganancias negativos)
   const total      = Math.max(0, subtotal - descuento);
   const ganancia   = edicionVentaItems.reduce((a,i) => a + ((i.precio||0)*(i.qty||0)) - (costoUnitarioParaGanancia(i)*unidadesDeStock(i)), 0) - descuento;
   const fecha      = new Date(fechaInp + 'T12:00:00').toISOString();
@@ -4442,7 +4565,7 @@ async function guardarEdicionVenta() {
     const mov = { fecha, concepto: `Venta #${id} - ${clienteNombre||'Sin nombre'} (editada)`, monto: total, tipo: 'ingreso', medio: pago, ventaId: id };
     const mid = await saveDoc('movimientos', mov);
     mov.id = mid;
-    movimientos.unshift(mov);
+    _addLocal(movimientos, mov);
   }
 
   // 5. Actualizar el documento de venta (mismo id — queda auditado como "editada")
@@ -4514,7 +4637,7 @@ async function buscarOCrearCliente(nombre) {
 
   const id = await saveDoc('clientes', nuevoCli);
   nuevoCli.id = id;
-  clientes.push(nuevoCli);
+  _addLocal(clientes, nuevoCli, true);
   localStorage.setItem('mallavia_clientes', JSON.stringify(clientes));
 
   // Crear cuenta corriente vacía
@@ -4545,7 +4668,7 @@ async function buscarOCrearProveedor(nombre) {
   const nuevoProv = { nombre: nombre.trim(), createdAt: new Date().toISOString() };
   const id = await saveDoc('proveedores', nuevoProv);
   nuevoProv.id = id;
-  proveedores.push(nuevoProv);
+  _addLocal(proveedores, nuevoProv, true);
 
   const cc = { proveedorId: id, nombreProveedor: nombre.trim(), saldo: 0, movimientos: [], updatedAt: new Date().toISOString() };
   await saveDoc('cuentas_corrientes_proveedores', cc, id);
@@ -4578,7 +4701,7 @@ async function agregarMovimientoCCProveedor(proveedorId, tipo, monto, fecha, det
       const resultado = await db.runTransaction(async (tx) => {
         const snap = await tx.get(ref);
         const actual = snap.exists ? snap.data() : { proveedorId, saldo: 0, movimientos: [] };
-        const nuevoSaldo = (actual.saldo || 0) + delta;
+        const nuevoSaldo = redondear((actual.saldo || 0) + delta);
         const nuevosMovs = [...(actual.movimientos || []), mov];
         const updated = { ...actual, proveedorId, saldo: nuevoSaldo, movimientos: nuevosMovs, updatedAt: new Date().toISOString() };
         tx.set(ref, updated, { merge: true });
@@ -4590,7 +4713,7 @@ async function agregarMovimientoCCProveedor(proveedorId, tipo, monto, fecha, det
   }
 
   const cc = await obtenerCCProveedor(proveedorId);
-  const nuevoSaldo = (cc.saldo || 0) + delta;
+  const nuevoSaldo = redondear((cc.saldo || 0) + delta);
   const updated = { ...cc, saldo: nuevoSaldo, movimientos: [...(cc.movimientos||[]), mov], updatedAt: new Date().toISOString() };
   await saveDoc('cuentas_corrientes_proveedores', updated, proveedorId);
   cuentasCorrientesProv[proveedorId] = { ...updated, id: proveedorId };
@@ -4609,7 +4732,7 @@ function renderProveedores() {
 
   el.innerHTML = '<ul class="mini-list">' + filtrados.map(p => {
     const cc = cuentasCorrientesProv[p.id];
-    const saldo = cc ? cc.saldo : 0;
+    const saldo = saldoVisible(cc ? cc.saldo : 0);
     return `<li style="cursor:pointer;" onclick="verDetalleProveedor('${p.id}')">
       <span><strong>${p.nombre || '(sin nombre)'}</strong> <span style="font-size:11px; color:var(--text-muted); margin-left:6px;">ver detalle →</span></span>
       <span style="color:${saldo>0?'var(--danger)':'var(--success)'}; font-weight:600;">${saldo > 0 ? 'Le debemos ' : ''}${formatPeso(Math.abs(saldo))}</span>
@@ -4628,8 +4751,9 @@ async function verDetalleProveedor(proveedorId) {
   const totalCompras = comprasProv.filter(c => c.estado !== 'anulada').reduce((a,c) => a + (c.total||0), 0);
 
   document.getElementById('detalle-proveedor-nombre').textContent = '🚚 ' + (prov.nombre || '(sin nombre)');
-  document.getElementById('detalle-prov-saldo').textContent = formatPeso(cc.saldo || 0);
-  document.getElementById('detalle-prov-saldo').style.color = (cc.saldo||0) > 0 ? 'var(--danger)' : 'var(--success)';
+  const saldoProv = saldoVisible(cc.saldo);
+  document.getElementById('detalle-prov-saldo').textContent = saldoProv < 0 ? 'A favor ' + formatPeso(-saldoProv) : formatPeso(saldoProv);
+  document.getElementById('detalle-prov-saldo').style.color = saldoProv > 0 ? 'var(--danger)' : 'var(--success)';
   document.getElementById('detalle-prov-compras-total').textContent = formatPeso(totalCompras);
 
   const movs = (cc.movimientos || []).slice().reverse().slice(0, 20);
@@ -4668,7 +4792,7 @@ async function registrarPagoProveedor() {
   const monto   = parseFloat(document.getElementById('prov-pago-monto').value) || 0;
   const medio   = document.getElementById('prov-pago-medio').value;
   const detalle = document.getElementById('prov-pago-detalle').value.trim();
-  if (!monto) { toast('Ingresá el monto del pago', 'error'); return; }
+  if (!(monto > 0)) { toast('Ingresá un monto de pago mayor a cero', 'error'); return; }
 
   const fechaInput = document.getElementById('prov-pago-fecha')?.value;
   const fecha = fechaInput ? new Date(fechaInput + 'T12:00:00').toISOString() : new Date().toISOString();
@@ -4680,13 +4804,13 @@ async function registrarPagoProveedor() {
   const mov = { fecha, concepto: `Pago a proveedor: ${prov?.nombre||'—'}${detalle?' — '+detalle:''}`, monto, tipo:'egreso', medio };
   const mid = await saveDoc('movimientos', mov);
   mov.id = mid;
-  movimientos.unshift(mov);
+  _addLocal(movimientos, mov);
 
   guardarLocal();
   document.getElementById('prov-pago-monto').value = '';
   document.getElementById('prov-pago-detalle').value = '';
   const pFecha = document.getElementById('prov-pago-fecha');
-  if (pFecha) pFecha.valueAsDate = new Date();
+  if (pFecha) pFecha.value = hoyLocal();
 
   renderProveedores();
   renderCaja();
@@ -4750,7 +4874,7 @@ async function agregarMovimientoCC(clienteId, tipo, monto, fecha, detalle) {
       const resultado = await db.runTransaction(async (tx) => {
         const snap = await tx.get(ref);
         const actual = snap.exists ? snap.data() : { clienteId, saldo: 0, movimientos: [] };
-        const nuevoSaldo = (actual.saldo || 0) + delta;
+        const nuevoSaldo = redondear((actual.saldo || 0) + delta);
         const nuevosMovs = [...(actual.movimientos || []), mov];
         const updated = {
           ...actual,
@@ -4772,7 +4896,7 @@ async function agregarMovimientoCC(clienteId, tipo, monto, fecha, detalle) {
 
   // Fallback (modo local / sin Firebase / error de transacción)
   const cc = await obtenerCC(clienteId);
-  const nuevoSaldo = (cc.saldo || 0) + delta;
+  const nuevoSaldo = redondear((cc.saldo || 0) + delta);
   const movimientosCC = [...(cc.movimientos || []), mov];
   const updated = {
     ...cc,
@@ -4794,7 +4918,7 @@ function abrirModalFusion() {
     .slice()
     .sort((a,b) => (a.nombre||'').localeCompare(b.nombre||''))
     .map(c => {
-      const saldo = cuentasCorrientes[c.id]?.saldo || 0;
+      const saldo = saldoVisible(cuentasCorrientes[c.id]?.saldo || 0);
       const label = `${c.nombre||'(sin nombre)'}${saldo ? ' — debe '+formatPeso(saldo) : ''}`;
       return `<option value="${c.id}">${label}</option>`;
     }).join('');
@@ -4816,7 +4940,7 @@ async function abrirEdicionCCMov(clienteId, idx) {
 
   document.getElementById('ecm-cliente').value = clienteId;
   document.getElementById('ecm-idx').value     = idx;
-  document.getElementById('ecm-fecha').value   = (m.fecha||'').slice(0,10);
+  document.getElementById('ecm-fecha').value   = diaLocal(m.fecha);
   document.getElementById('ecm-detalle').value = m.detalle || '';
   document.getElementById('ecm-monto').value   = m.monto || 0;
 
@@ -4836,6 +4960,7 @@ async function guardarEdicionCCMov() {
   const nuevoMontoInp = parseFloat(document.getElementById('ecm-monto').value);
 
   if (!fechaInp) { toast('Elegí una fecha', 'error'); return; }
+  if (!isNaN(nuevoMontoInp) && nuevoMontoInp < 0) { toast('El monto no puede ser negativo', 'error'); return; }
   const fecha = new Date(fechaInp + 'T12:00:00').toISOString();
 
   try {
@@ -4853,7 +4978,7 @@ async function guardarEdicionCCMov() {
         if (mov.tipo !== 'venta' && !isNaN(nuevoMontoInp) && nuevoMontoInp !== mov.monto) {
           // Recalcular saldo: sacar el efecto del monto viejo, aplicar el nuevo
           const signo = (mov.tipo === 'pago' || mov.tipo === 'anulacion') ? -1 : 1;
-          nuevoSaldo = nuevoSaldo - (signo * mov.monto) + (signo * nuevoMontoInp);
+          nuevoSaldo = redondear(nuevoSaldo - (signo * mov.monto) + (signo * nuevoMontoInp));
           mov.monto = nuevoMontoInp;
         }
         mov.fecha = fecha;
@@ -4871,7 +4996,7 @@ async function guardarEdicionCCMov() {
       let nuevoSaldo = cc.saldo || 0;
       if (mov.tipo !== 'venta' && !isNaN(nuevoMontoInp) && nuevoMontoInp !== mov.monto) {
         const signo = (mov.tipo === 'pago' || mov.tipo === 'anulacion') ? -1 : 1;
-        nuevoSaldo = nuevoSaldo - (signo * mov.monto) + (signo * nuevoMontoInp);
+        nuevoSaldo = redondear(nuevoSaldo - (signo * mov.monto) + (signo * nuevoMontoInp));
         mov.monto = nuevoMontoInp;
       }
       mov.fecha = fecha;
@@ -4909,7 +5034,7 @@ async function fusionarClientes() {
     const ccP = await obtenerCC(principalId);
     const ccD = await obtenerCC(duplicadaId);
 
-    const nuevoSaldo = (ccP.saldo || 0) + (ccD.saldo || 0);
+    const nuevoSaldo = redondear((ccP.saldo || 0) + (ccD.saldo || 0));
     const nuevosMovs = [
       ...(ccP.movimientos || []),
       ...(ccD.movimientos || []).map(m => ({ ...m, detalle: (m.detalle||'') + ` (fusionado de ${cliD.nombre})` }))
@@ -4979,11 +5104,11 @@ function renderClientes() {
 
   el.innerHTML = '<ul class="mini-list">' + filtrados.map(c => {
     const cc = cuentasCorrientes[c.id];
-    const saldo = cc ? cc.saldo : 0;
+    const saldo = saldoVisible(cc ? cc.saldo : 0);
     const saldoColor = saldo > 0 ? 'var(--danger)' : 'var(--success)';
     return `<li style="cursor:pointer;" onclick="verDetalleCliente('${c.id}')">
       <span>
-        <strong>${c.nombre || '(sin nombre)'}</strong>
+        <strong>${esc(c.nombre) || '(sin nombre)'}</strong>
         <span style="font-size:11px; color:var(--text-muted); margin-left:6px;">ver detalle →</span>
       </span>
       <span style="color:${saldoColor}; font-weight:600;">${saldo > 0 ? 'Debe ' : saldo < 0 ? 'A favor ' : ''}${formatPeso(Math.abs(saldo))}</span>
@@ -5002,11 +5127,12 @@ async function verDetalleCliente(clienteId) {
   // Ventas del cliente
   const ventasCli = ventas.filter(v => v.clienteId === clienteId || 
     (v.cliente && cli.nombre && v.cliente.toLowerCase() === cli.nombre.toLowerCase()));
-  const totalCompras = ventasCli.reduce((a, v) => a + (v.total || 0), 0);
+  const totalCompras = ventasCli.filter(v => v.estado !== 'anulada').reduce((a, v) => a + (v.total || 0), 0);
 
   document.getElementById('detalle-cliente-nombre').textContent = '👤 ' + (cli.nombre || '(sin nombre)');
-  document.getElementById('detalle-saldo').textContent = formatPeso(cc.saldo || 0);
-  document.getElementById('detalle-saldo').style.color = (cc.saldo || 0) > 0 ? 'var(--danger)' : 'var(--success)';
+  const saldoCli = saldoVisible(cc.saldo);
+  document.getElementById('detalle-saldo').textContent = saldoCli < 0 ? 'A favor ' + formatPeso(-saldoCli) : formatPeso(saldoCli);
+  document.getElementById('detalle-saldo').style.color = saldoCli > 0 ? 'var(--danger)' : 'var(--success)';
   document.getElementById('detalle-compras-total').textContent = formatPeso(totalCompras);
 
   // Movimientos CC
@@ -5052,7 +5178,9 @@ async function registrarPagoCliente() {
   const medio   = document.getElementById('pago-medio').value;
   const detalle = document.getElementById('pago-detalle').value.trim();
 
-  if (!monto) { toast('Ingresá el monto del pago', 'error'); return; }
+  if (!(monto > 0)) { toast('Ingresá un monto de pago mayor a cero', 'error'); return; }
+  const deudaActual = redondear(cuentasCorrientes[clienteSeleccionadoId]?.saldo || 0);
+  if (deudaActual > 0 && monto > deudaActual && !confirm('El pago (' + formatPeso(monto) + ') es mayor a la deuda (' + formatPeso(deudaActual) + '). ¿Registrarlo igual? Quedaría saldo a favor del cliente.')) return;
 
   // ✅ FIX: antes la fecha del pago era siempre "ahora" (new Date()), sin
   //    poder elegir otra. Al cargar pagos atrasados, todos quedaban con la
@@ -5072,13 +5200,13 @@ async function registrarPagoCliente() {
   };
   const mid = await saveDoc('movimientos', mov);
   mov.id = mid;
-  movimientos.unshift(mov);
+  _addLocal(movimientos, mov);
   guardarLocal();
 
   document.getElementById('pago-monto').value   = '';
   document.getElementById('pago-detalle').value = '';
   const pFecha = document.getElementById('pago-fecha');
-  if (pFecha) pFecha.valueAsDate = new Date();
+  if (pFecha) pFecha.value = hoyLocal();
 
   toast(`✅ Pago de ${formatPeso(monto)} registrado`, 'success');
   await verDetalleCliente(clienteSeleccionadoId); // refrescar panel
@@ -5304,7 +5432,7 @@ async function cargarRemitoSimple(remito) {
       });
       remitoId = ref.id;
     } else {
-      remitoId = 'local_' + Date.now();
+      remitoId = _localId();
     }
 
     // 2. Actualizar stock
@@ -5377,7 +5505,7 @@ async function eliminarRemito(id) {
 
     const proveedorId = compraAsociada.proveedorId || (compraAsociada.proveedor ? await buscarOCrearProveedor(compraAsociada.proveedor) : null);
     if (proveedorId && compraAsociada.total > 0) {
-      await agregarMovimientoCCProveedor(proveedorId, 'ajuste', compraAsociada.total, new Date().toISOString().slice(0,10), `Anulación compra${remito.remito?' remito '+remito.remito:''} #${compraAsociada.id}`);
+      await agregarMovimientoCCProveedor(proveedorId, 'ajuste', compraAsociada.total, hoyLocal(), `Anulación compra${remito.remito?' remito '+remito.remito:''} #${compraAsociada.id}`);
     }
   }
 
@@ -5393,6 +5521,15 @@ async function eliminarRemito(id) {
   renderProveedores();
   toast('🗑 Remito eliminado, stock ajustado' + (compraAsociada ? ' y compra/deuda del proveedor anuladas' : ''), 'success');
 }
+
+// ✅ Evita registrar dos veces la misma operación si se hace doble clic
+procesarVenta         = _unaVez(procesarVenta);
+registrarCompra       = _unaVez(registrarCompra);
+registrarPagoCliente  = _unaVez(registrarPagoCliente);
+registrarPagoProveedor = _unaVez(registrarPagoProveedor);
+registrarMovimiento   = _unaVez(registrarMovimiento);
+anularVenta           = _unaVez(anularVenta);
+guardarEdicionVenta   = _unaVez(guardarEdicionVenta);
 </script>
 </body>
 </html>
